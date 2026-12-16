@@ -1,4 +1,3 @@
-
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
     getAuth, onAuthStateChanged, signInWithEmailAndPassword,
@@ -8,7 +7,10 @@ import {
     getFirestore, doc, getDoc, setDoc, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-// RIORA Firebase project configuration
+// ========================================
+// FIREBASE
+// ========================================
+
 const firebaseConfig = {
     apiKey: "AIzaSyBQlDepPA0j_qPOv-I6QyD1uur4jdPyD8s",
     authDomain: "riora-business-manager.firebaseapp.com",
@@ -22,9 +24,32 @@ const firebaseConfig = {
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
+
 const LEGACY_STORAGE_KEY = "myBusinessManager_v1";
 
-const today = () => new Date().toISOString().slice(0, 10);
+// Login screen ekata adala HTML id (oyaage index.html ekata ganchala wenas karanna)
+const AUTH_IDS = {
+    authScreen: "auth-screen",      // login box eka
+    appShell: "app-shell",          // main app eka
+    form: "auth-form",              // login form
+    email: "auth-email",
+    password: "auth-password",
+    signup: "signup-button",        // register button
+    logout: "logout-button",
+    error: "auth-error"
+};
+
+// ========================================
+// STATE
+// ========================================
+
+const today = () => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+};
 
 function emptyState() {
     return { items: [], purchases: [], sales: [] };
@@ -45,28 +70,36 @@ function normalizeState(data) {
     };
 }
 
-async function saveState() {
-    if (!currentUser || !cloudReady || applyingRemoteSnapshot) return;
-    const userId = currentUser.uid;
+function userDocRef(uid) {
+    return doc(db, "users", uid, "privateData", "main");
+}
+
+function saveState() {
+    if (!currentUser || !cloudReady || applyingRemoteSnapshot) return Promise.resolve();
+
+    const ref = userDocRef(currentUser.uid);
     const payload = JSON.parse(JSON.stringify(normalizeState(state)));
-    const ref = doc(db, "users", userId, "privateData", "main");
-    saveQueue = saveQueue.then(() => setDoc(ref, {
-        ...payload,
-        updatedAt: serverTimestamp()
-    })).catch(error => {
-        console.error("Cloud save failed:", error);
-        toast("Cloud save failed. Check your internet and Firebase settings.");
-        throw error;
-    });
+
+    saveQueue = saveQueue
+        .then(() => setDoc(ref, { ...payload, updatedAt: serverTimestamp() }))
+        .catch(error => {
+            console.error("Cloud save failed:", error);
+            toast("Cloud save failed. Check your internet and Firebase settings.");
+        });
+
     return saveQueue;
 }
 
 function setConnectionStatus(message, isOnline = true) {
     const el = document.getElementById("connection-status");
     if (!el) return;
-    el.textContent = (isOnline ? "● " : "● ") + message;
+    el.textContent = "● " + message;
     el.style.color = isOnline ? "#15966a" : "#d64b55";
 }
+
+// ========================================
+// HELPERS
+// ========================================
 
 function money(value) {
     return "Rs. " + Number(value || 0).toLocaleString("en-LK", {
@@ -85,12 +118,14 @@ function escapeHTML(value) {
     }[c]));
 }
 
+let toastTimer = null;
 function toast(message) {
     const el = document.getElementById("toast");
+    if (!el) { console.log(message); return; }
     el.textContent = message;
     el.classList.add("show");
-
-    setTimeout(() => el.classList.remove("show"), 3000);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
 }
 
 function getItem(id) {
@@ -98,37 +133,33 @@ function getItem(id) {
 }
 
 function itemStock(item) {
-    return (item.batches || []).reduce(
-        (sum, batch) => sum + Number(batch.qty), 0
-    );
+    return (item.batches || []).reduce((sum, b) => sum + Number(b.qty), 0);
 }
 
 function totalStock() {
-    return state.items.reduce(
-        (sum, item) => sum + itemStock(item), 0
-    );
+    return state.items.reduce((sum, item) => sum + itemStock(item), 0);
 }
 
 function totalSales() {
-    return state.sales.reduce((sum, sale) => sum + sale.total, 0);
+    return state.sales.reduce((sum, s) => sum + Number(s.total || 0), 0);
 }
 
 function totalProfit() {
-    return state.sales.reduce((sum, sale) => sum + sale.profit, 0);
+    return state.sales.reduce((sum, s) => sum + Number(s.profit || 0), 0);
 }
 
 function totalPurchaseCost() {
-    return state.purchases.reduce((sum, p) => sum + p.total, 0);
+    return state.purchases.reduce((sum, p) => sum + Number(p.total || 0), 0);
 }
 
 function totalCOGS() {
-    return state.sales.reduce((sum, sale) => sum + sale.cost, 0);
+    return state.sales.reduce((sum, s) => sum + Number(s.cost || 0), 0);
 }
 
 function stockValue() {
     return state.items.reduce((sum, item) => {
         return sum + (item.batches || []).reduce(
-            (v, batch) => v + batch.qty * batch.unitCost, 0
+            (v, b) => v + Number(b.qty) * Number(b.unitCost), 0
         );
     }, 0);
 }
@@ -138,6 +169,16 @@ function formatDate(date) {
     return new Date(date + "T00:00:00").toLocaleDateString("en-GB");
 }
 
+function setValue(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.value = value;
+}
+
+function setDefaultDates() {
+    setValue("purchase-date", today());
+    setValue("sale-date", today());
+    setValue("item-stock-date", today());
+}
 
 // ========================================
 // NAVIGATION
@@ -160,8 +201,7 @@ function showPage(name) {
         reports: "Reports"
     };
 
-    document.getElementById("page-title").textContent =
-        titles[name] || "Dashboard";
+    document.getElementById("page-title").textContent = titles[name] || "Dashboard";
 }
 
 document.querySelectorAll(".nav-link").forEach(button => {
@@ -172,7 +212,6 @@ document.querySelectorAll("[data-goto]").forEach(button => {
     button.addEventListener("click", () => showPage(button.dataset.goto));
 });
 
-
 // ========================================
 // ADD ITEM MODAL
 // ========================================
@@ -180,6 +219,7 @@ document.querySelectorAll("[data-goto]").forEach(button => {
 const modal = document.getElementById("item-modal");
 
 function openModal() {
+    setValue("item-stock-date", today());
     modal.classList.add("show");
     document.getElementById("item-name").focus();
 }
@@ -188,19 +228,13 @@ function closeModal() {
     modal.classList.remove("show");
 }
 
-document.getElementById("open-item-modal")
-    .addEventListener("click", openModal);
-
-document.getElementById("close-item-modal")
-    .addEventListener("click", closeModal);
-
-document.getElementById("cancel-item")
-    .addEventListener("click", closeModal);
+document.getElementById("open-item-modal").addEventListener("click", openModal);
+document.getElementById("close-item-modal").addEventListener("click", closeModal);
+document.getElementById("cancel-item").addEventListener("click", closeModal);
 
 modal.addEventListener("click", e => {
     if (e.target === modal) closeModal();
 });
-
 
 // ========================================
 // ADD NEW ITEM
@@ -210,19 +244,19 @@ document.getElementById("item-form").addEventListener("submit", e => {
     e.preventDefault();
 
     const name = document.getElementById("item-name").value.trim();
-
     let code = document.getElementById("item-code").value.trim();
 
     const qty = Number(document.getElementById("item-qty").value);
     const cost = Number(document.getElementById("item-cost").value);
     const sell = Number(document.getElementById("item-sell").value);
+    const openingDate = document.getElementById("item-stock-date").value;
 
     if (
         !name ||
-        !Number.isInteger(qty) ||
-        qty < 0 ||
-        cost < 0 ||
-        sell < 0
+        !Number.isInteger(qty) || qty < 0 ||
+        !Number.isFinite(cost) || cost < 0 ||
+        !Number.isFinite(sell) || sell < 0 ||
+        !openingDate
     ) {
         toast("Please enter valid item details.");
         return;
@@ -250,31 +284,34 @@ document.getElementById("item-form").addEventListener("submit", e => {
             id: crypto.randomUUID(),
             qty,
             unitCost: cost,
-            date: today()
-        });
-
-        state.purchases.push({
-            id: crypto.randomUUID(),
-            itemId: item.id,
-            itemName: name,
-            qty,
-            unitCost: cost,
-            total: qty * cost,
-            date: today(),
-            note: "Opening stock",
-            isOpeningStock: true
+            date: openingDate
         });
     }
 
     state.items.push(item);
 
+    if (qty > 0) {
+        // Opening stock purchase eke id eka = batch id eka (recalculate ekedi match wenna)
+        state.purchases.unshift({
+            id: item.batches[0].id,
+            itemId: item.id,
+            itemName: name,
+            qty,
+            unitCost: cost,
+            total: qty * cost,
+            date: openingDate,
+            note: "Opening stock",
+            isOpeningStock: true
+        });
+    }
+
     saveState();
 
     e.target.reset();
-
-    document.getElementById("item-qty").value = 0;
-    document.getElementById("item-cost").value = 0;
-    document.getElementById("item-sell").value = 0;
+    setValue("item-qty", 0);
+    setValue("item-cost", 0);
+    setValue("item-sell", 0);
+    setValue("item-stock-date", today());
 
     closeModal();
     renderAll();
@@ -282,28 +319,23 @@ document.getElementById("item-form").addEventListener("submit", e => {
     toast("Item added successfully.");
 });
 
-
 // ========================================
 // ITEM DROPDOWNS
 // ========================================
 
 function fillItemSelects() {
-
     const options = state.items.map(item => `
         <option value="${item.id}">
-            ${escapeHTML(item.name)}
-            (${escapeHTML(item.code)})
-            — ${itemStock(item)} in stock
+            ${escapeHTML(item.name)} (${escapeHTML(item.code)}) — ${itemStock(item)} in stock
         </option>
     `).join("");
 
     ["purchase-item", "sale-item"].forEach(id => {
-
         const select = document.getElementById(id);
-        const oldValue = select.value;
+        if (!select) return;
 
-        select.innerHTML =
-            '<option value="">Choose an item</option>' + options;
+        const oldValue = select.value;
+        select.innerHTML = '<option value="">Choose an item</option>' + options;
 
         if (state.items.some(i => i.id === oldValue)) {
             select.value = oldValue;
@@ -313,36 +345,34 @@ function fillItemSelects() {
     updateSaleHint();
 }
 
-document.getElementById("sale-item")
-    .addEventListener("change", updateSaleHint);
-
 function updateSaleHint() {
-
-    const item = getItem(
-        document.getElementById("sale-item").value
-    );
+    const item = getItem(document.getElementById("sale-item").value);
 
     document.getElementById("sale-stock-hint").textContent = item
         ? `Available stock: ${itemStock(item)} units. Usual selling price: ${money(item.sellPrice)} per unit.`
         : "Select an item to see available stock.";
 }
 
+document.getElementById("sale-item").addEventListener("change", () => {
+    const item = getItem(document.getElementById("sale-item").value);
+    // Usual selling price eka auto fill karanawa (price eka hisa nam withrai)
+    const priceInput = document.getElementById("sale-price");
+    if (item && priceInput && !priceInput.value) {
+        priceInput.value = item.sellPrice;
+    }
+    updateSaleHint();
+});
 
 // ========================================
 // ADD PURCHASE
 // ========================================
 
 document.getElementById("purchase-form").addEventListener("submit", e => {
-
     e.preventDefault();
 
-    const item = getItem(
-        document.getElementById("purchase-item").value
-    );
-
+    const item = getItem(document.getElementById("purchase-item").value);
     const qty = Number(document.getElementById("purchase-qty").value);
     const price = Number(document.getElementById("purchase-price").value);
-
     const date = document.getElementById("purchase-date").value;
     const note = document.getElementById("purchase-note").value.trim();
 
@@ -351,25 +381,18 @@ document.getElementById("purchase-form").addEventListener("submit", e => {
         return;
     }
 
-    if (
-        !Number.isInteger(qty) ||
-        qty < 1 ||
-        price < 0 ||
-        !date
-    ) {
+    if (!Number.isInteger(qty) || qty < 1 || !Number.isFinite(price) || price < 0 || !date) {
         toast("Please enter valid purchase details.");
         return;
     }
 
-    item.batches.push({
-        id: crypto.randomUUID(),
-        qty,
-        unitCost: price,
-        date
-    });
+    const id = crypto.randomUUID();
+
+    item.batches = item.batches || [];
+    item.batches.push({ id, qty, unitCost: price, date });
 
     state.purchases.unshift({
-        id: crypto.randomUUID(),
+        id,
         itemId: item.id,
         itemName: item.name,
         qty,
@@ -383,29 +406,23 @@ document.getElementById("purchase-form").addEventListener("submit", e => {
     saveState();
 
     e.target.reset();
-    document.getElementById("purchase-date").value = today();
+    setValue("purchase-date", today());
 
     renderAll();
 
     toast("Purchase saved. Stock increased.");
 });
 
-
 // ========================================
-// ADD SALE
+// ADD SALE (FIFO)
 // ========================================
 
 document.getElementById("sale-form").addEventListener("submit", e => {
-
     e.preventDefault();
 
-    const item = getItem(
-        document.getElementById("sale-item").value
-    );
-
+    const item = getItem(document.getElementById("sale-item").value);
     const qty = Number(document.getElementById("sale-qty").value);
     const price = Number(document.getElementById("sale-price").value);
-
     const date = document.getElementById("sale-date").value;
     const note = document.getElementById("sale-note").value.trim();
 
@@ -414,12 +431,7 @@ document.getElementById("sale-form").addEventListener("submit", e => {
         return;
     }
 
-    if (
-        !Number.isInteger(qty) ||
-        qty < 1 ||
-        price < 0 ||
-        !date
-    ) {
+    if (!Number.isInteger(qty) || qty < 1 || !Number.isFinite(price) || price < 0 || !date) {
         toast("Please enter valid sale details.");
         return;
     }
@@ -439,20 +451,19 @@ document.getElementById("sale-form").addEventListener("submit", e => {
     );
 
     for (const batch of batches) {
+        if (remaining <= 0) break;
 
-        if (remaining === 0) break;
-
-        const take = Math.min(batch.qty, remaining);
+        const take = Math.min(Number(batch.qty), remaining);
 
         batch.qty -= take;
         remaining -= take;
-
-        cost += take * batch.unitCost;
+        cost += take * Number(batch.unitCost);
     }
 
-    item.batches = item.batches.filter(batch => batch.qty > 0);
+    item.batches = item.batches.filter(b => Number(b.qty) > 0);
 
     const total = qty * price;
+    const profit = total - cost;
 
     state.sales.unshift({
         id: crypto.randomUUID(),
@@ -462,7 +473,7 @@ document.getElementById("sale-form").addEventListener("submit", e => {
         unitPrice: price,
         total,
         cost,
-        profit: total - cost,
+        profit,
         date,
         note
     });
@@ -470,32 +481,29 @@ document.getElementById("sale-form").addEventListener("submit", e => {
     saveState();
 
     e.target.reset();
-    document.getElementById("sale-date").value = today();
+    setValue("sale-date", today());
 
     renderAll();
 
-    toast("Sale saved. Stock decreased.");
+    toast("Sale saved. Stock updated.");
 });
-
 
 // ========================================
 // TABLE FUNCTION
 // ========================================
 
 function table(headers, rows) {
-
     return `
         <table>
             <thead>
-                <tr>
-                    ${headers.map(h => `<th>${h}</th>`).join("")}
-                </tr>
+                <tr>${headers.map(h => `<th>${h}</th>`).join("")}</tr>
             </thead>
-
             <tbody>
                 ${rows.map(row => `
                     <tr>
-                        ${row.map(cell => `<td>${cell}</td>`).join("")}
+                        ${row.map((cell, index) => `
+                            <td data-label="${escapeHTML(headers[index] || "")}">${cell}</td>
+                        `).join("")}
                     </tr>
                 `).join("")}
             </tbody>
@@ -503,212 +511,186 @@ function table(headers, rows) {
     `;
 }
 
-
 // ========================================
 // DASHBOARD
 // ========================================
 
 function renderDashboard() {
-
-    document.getElementById("stat-items").textContent =
-        state.items.length;
-
-    document.getElementById("stat-stock").textContent =
-        totalStock().toLocaleString();
-
-    document.getElementById("stat-sales").textContent =
-        money(totalSales());
-
-    document.getElementById("stat-profit").textContent =
-        money(totalProfit());
+    document.getElementById("stat-items").textContent = state.items.length;
+    document.getElementById("stat-stock").textContent = totalStock().toLocaleString();
+    document.getElementById("stat-sales").textContent = money(totalSales());
+    document.getElementById("stat-profit").textContent = money(totalProfit());
 
     const recent = state.sales.slice(0, 5);
 
-    document.getElementById("recent-sales").innerHTML =
-        recent.length
-            ? table(
-                ["Date", "Item", "Qty", "Total", "Profit"],
-                recent.map(s => [
-                    formatDate(s.date),
-                    `<span class="item-title">${escapeHTML(s.itemName)}</span>`,
-                    s.qty,
-                    money(s.total),
-                    `<span class="${s.profit >= 0 ? "positive" : ""}">${money(s.profit)}</span>`
-                ])
-            )
-            : '<div class="empty">No sales recorded yet.</div>';
+    document.getElementById("recent-sales").innerHTML = recent.length
+        ? table(
+            ["Date", "Item", "Qty", "Total", "Profit"],
+            recent.map(s => [
+                formatDate(s.date),
+                `<span class="item-title">${escapeHTML(s.itemName)}</span>`,
+                s.qty,
+                money(s.total),
+                `<span class="${s.profit >= 0 ? "positive" : ""}">${money(s.profit)}</span>`
+            ])
+        )
+        : '<div class="empty">No sales recorded yet.</div>';
 
     const low = state.items
         .filter(i => itemStock(i) <= 5)
         .sort((a, b) => itemStock(a) - itemStock(b));
 
-    document.getElementById("low-stock-list").innerHTML =
-        low.length
-            ? low.map(i => `
-                <div class="low-stock-row">
-                    <div>
-                        <strong>${escapeHTML(i.name)}</strong>
-                        <small>${escapeHTML(i.code)}</small>
-                    </div>
-                    <b>${itemStock(i)} left</b>
+    document.getElementById("low-stock-list").innerHTML = low.length
+        ? low.map(i => `
+            <div class="low-stock-row">
+                <div>
+                    <strong>${escapeHTML(i.name)}</strong>
+                    <small>${escapeHTML(i.code)}</small>
                 </div>
-            `).join("")
-            : '<div class="empty">No low-stock items. Great!</div>';
+                <b>${itemStock(i)} left</b>
+            </div>
+        `).join("")
+        : '<div class="empty">No low-stock items. Great!</div>';
 }
-
 
 // ========================================
 // ITEMS TABLE
 // ========================================
 
 function renderItems() {
-
-    const q = document.getElementById("item-search")
-        .value.trim().toLowerCase();
+    const q = document.getElementById("item-search").value.trim().toLowerCase();
 
     const items = state.items.filter(item =>
         item.name.toLowerCase().includes(q) ||
         item.code.toLowerCase().includes(q)
     );
 
-    document.getElementById("item-count").textContent =
-        `${items.length} item(s)`;
+    document.getElementById("item-count").textContent = `${items.length} item(s)`;
 
-    document.getElementById("items-table").innerHTML =
+    document.getElementById("items-table").innerHTML = items.length
+        ? table(
+            ["Item", "Code", "In stock", "Usual sell price", "Stock status", "Action"],
+            items.map(item => {
+                const n = itemStock(item);
 
-        items.length
-            ? table(
-                ["Item", "Code", "In stock", "Usual sell price", "Stock status", "Action"],
+                const status = n === 0
+                    ? '<span class="pill out">Out of stock</span>'
+                    : n <= 5
+                        ? '<span class="pill low">Low stock</span>'
+                        : '<span class="pill">In stock</span>';
 
-                items.map(item => {
-
-                    const n = itemStock(item);
-
-                    const status = n === 0
-                        ? '<span class="pill out">Out of stock</span>'
-                        : n <= 5
-                            ? '<span class="pill low">Low stock</span>'
-                            : '<span class="pill">In stock</span>';
-
-                    return [
-                        `<span class="item-title">${escapeHTML(item.name)}</span>`,
-                        escapeHTML(item.code),
-                        n,
-                        money(item.sellPrice),
-                        status,
-                        `<button class="action-button" data-edit-type="item" data-id="${item.id}">Edit</button>`
-                    ];
-                })
-            )
-            : '<div class="empty">No items found. Add your first item to get started.</div>';
+                return [
+                    `<span class="item-title">${escapeHTML(item.name)}</span>`,
+                    escapeHTML(item.code),
+                    n,
+                    money(item.sellPrice),
+                    status,
+                    `<button class="action-button" data-edit-type="item" data-id="${item.id}">Edit</button>`
+                ];
+            })
+        )
+        : '<div class="empty">No items found. Add your first item to get started.</div>';
 }
 
-document.getElementById("item-search")
-    .addEventListener("input", renderItems);
-
+document.getElementById("item-search").addEventListener("input", renderItems);
 
 // ========================================
 // PURCHASE HISTORY
 // ========================================
 
 function renderPurchases() {
-
-    document.getElementById("purchases-table").innerHTML =
-
-        state.purchases.length
-            ? table(
-                ["Date", "Item", "Qty", "Buying price", "Total", "Note", "Action"],
-
-                state.purchases.map(p => [
-                    formatDate(p.date),
-                    escapeHTML(p.itemName),
-                    p.qty,
-                    money(p.unitCost),
-                    money(p.total),
-                    escapeHTML(p.note || "—"),
-                    `<button class="action-button" data-edit-type="purchase" data-id="${p.id}">Edit</button>`
-                ])
-            )
-            : '<div class="empty">No purchases recorded yet.</div>';
+    document.getElementById("purchases-table").innerHTML = state.purchases.length
+        ? table(
+            ["Date", "Item", "Qty", "Buying price", "Total", "Note", "Action"],
+            state.purchases.map(p => [
+                formatDate(p.date),
+                escapeHTML(p.itemName),
+                p.qty,
+                money(p.unitCost),
+                money(p.total),
+                escapeHTML(p.note || "—"),
+                `<button class="action-button" data-edit-type="purchase" data-id="${p.id}">Edit</button>`
+            ])
+        )
+        : '<div class="empty">No purchases recorded yet.</div>';
 }
-
 
 // ========================================
 // SALES HISTORY
 // ========================================
 
 function renderSales() {
-
-    document.getElementById("sales-table").innerHTML =
-
-        state.sales.length
-            ? table(
-                ["Date", "Item", "Qty", "Selling price", "Sales total", "Cost", "Profit", "Action"],
-
-                state.sales.map(s => [
-                    formatDate(s.date),
-                    escapeHTML(s.itemName),
-                    s.qty,
-                    money(s.unitPrice),
-                    money(s.total),
-                    money(s.cost),
-                    `<span class="${s.profit >= 0 ? "positive" : ""}">${money(s.profit)}</span>`,
-                    `<button class="action-button" data-edit-type="sale" data-id="${s.id}">Edit</button>`
-                ])
-            )
-            : '<div class="empty">No sales recorded yet.</div>';
+    document.getElementById("sales-table").innerHTML = state.sales.length
+        ? table(
+            ["Date", "Item", "Qty", "Selling price", "Sales total", "Cost", "Profit", "Action"],
+            state.sales.map(s => [
+                formatDate(s.date),
+                escapeHTML(s.itemName),
+                s.qty,
+                money(s.unitPrice),
+                money(s.total),
+                money(s.cost),
+                `<span class="${s.profit >= 0 ? "positive" : ""}">${money(s.profit)}</span>`,
+                `<button class="action-button" data-edit-type="sale" data-id="${s.id}">Edit</button>`
+            ])
+        )
+        : '<div class="empty">No sales recorded yet.</div>';
 }
-
 
 // ========================================
 // REPORTS
 // ========================================
 
 function renderReports() {
+    document.getElementById("report-purchases").textContent = money(totalPurchaseCost());
+    document.getElementById("report-sales").textContent = money(totalSales());
+    document.getElementById("report-cogs").textContent = money(totalCOGS());
+    document.getElementById("report-profit").textContent = money(totalProfit());
+    document.getElementById("stock-value").textContent = money(stockValue());
 
-    document.getElementById("report-purchases").textContent =
-        money(totalPurchaseCost());
-
-    document.getElementById("report-sales").textContent =
-        money(totalSales());
-
-    document.getElementById("report-cogs").textContent =
-        money(totalCOGS());
-
-    document.getElementById("report-profit").textContent =
-        money(totalProfit());
-
-    document.getElementById("stock-value").textContent =
-        money(stockValue());
-
-    document.getElementById("profit-table").innerHTML =
-
-        state.sales.length
-            ? table(
-                ["Date", "Item", "Sales value", "Stock cost", "Gross profit"],
-
-                state.sales.map(s => [
-                    formatDate(s.date),
-                    escapeHTML(s.itemName),
-                    money(s.total),
-                    money(s.cost),
-                    `<span class="${s.profit >= 0 ? "positive" : ""}">${money(s.profit)}</span>`
-                ])
-            )
-            : '<div class="empty">Profit details will appear after you record sales.</div>';
+    document.getElementById("profit-table").innerHTML = state.sales.length
+        ? table(
+            ["Date", "Item", "Sales value", "Stock cost", "Gross profit"],
+            state.sales.map(s => [
+                formatDate(s.date),
+                escapeHTML(s.itemName),
+                money(s.total),
+                money(s.cost),
+                `<span class="${s.profit >= 0 ? "positive" : ""}">${money(s.profit)}</span>`
+            ])
+        )
+        : '<div class="empty">Profit details will appear after you record sales.</div>';
 }
 
+// ========================================
+// RENDER ALL
+// ========================================
+
+function renderAll() {
+    fillItemSelects();
+    renderDashboard();
+    renderItems();
+    renderPurchases();
+    renderSales();
+    renderReports();
+}
 
 // ========================================
 // EDIT SYSTEM
 // ========================================
 
 const editModal = document.getElementById("edit-modal");
-
 let currentEdit = null;
 
-function openEdit(type, id) {
+function itemOptions(selectedId) {
+    return state.items.map(i => `
+        <option value="${i.id}" ${i.id === selectedId ? "selected" : ""}>
+            ${escapeHTML(i.name)} (${escapeHTML(i.code)})
+        </option>
+    `).join("");
+}
 
+function openEdit(type, id) {
     const record = type === "item"
         ? getItem(id)
         : type === "purchase"
@@ -720,140 +702,73 @@ function openEdit(type, id) {
     currentEdit = { type, id };
 
     const fields = document.getElementById("edit-fields");
-
     const title = document.getElementById("edit-modal-title");
-
     const desc = document.getElementById("edit-modal-description");
 
-
-    // EDIT ITEM
-
     if (type === "item") {
-
         title.textContent = "Edit item";
-
-        desc.textContent =
-            "Change the product name, code or usual selling price.";
+        desc.textContent = "Change the product name, code or usual selling price.";
 
         fields.innerHTML = `
-
             <label>Item name
-                <input name="name" required maxlength="80"
-                    value="${escapeHTML(record.name)}">
+                <input name="name" required maxlength="80" value="${escapeHTML(record.name)}">
             </label>
-
             <label>Item code
-                <input name="code" required maxlength="30"
-                    value="${escapeHTML(record.code)}">
+                <input name="code" required maxlength="30" value="${escapeHTML(record.code)}">
             </label>
-
             <label>Usual selling price (Rs.)
-                <input name="sellPrice" type="number"
-                    min="0" step="0.01" required
-                    value="${record.sellPrice}">
+                <input name="sellPrice" type="number" min="0" step="0.01" required value="${record.sellPrice}">
             </label>
-
-            <p class="form-note">
-                Stock quantities and past transaction prices are not changed.
-            </p>
+            <p class="form-note">Stock quantities and past transaction prices are not changed.</p>
         `;
-
-    }
-
-    // EDIT PURCHASE
-
-    else if (type === "purchase") {
-
+    } else if (type === "purchase") {
         title.textContent = "Edit purchase";
-
-        desc.textContent =
-            "Correct the purchase date, quantity, buying price or note.";
+        desc.textContent = "Correct the purchase date, quantity, buying price or note.";
 
         fields.innerHTML = `
-
             <label>Item
-                <select name="itemId" required>
-                    ${state.items.map(i => `
-                        <option value="${i.id}"
-                            ${i.id === record.itemId ? "selected" : ""}>
-                            ${escapeHTML(i.name)} (${escapeHTML(i.code)})
-                        </option>
-                    `).join("")}
-                </select>
+                <select name="itemId" required>${itemOptions(record.itemId)}</select>
             </label>
-
             <label>Quantity
-                <input name="qty" type="number" min="1"
-                    step="1" required value="${record.qty}">
+                <input name="qty" type="number" min="1" step="1" required value="${record.qty}">
             </label>
-
             <label>Buying price per unit (Rs.)
-                <input name="unitCost" type="number"
-                    min="0" step="0.01" required
-                    value="${record.unitCost}">
+                <input name="unitCost" type="number" min="0" step="0.01" required value="${record.unitCost}">
             </label>
-
             <label>Purchase date
-                <input name="date" type="date"
-                    required value="${record.date}">
+                <input name="date" type="date" required value="${record.date}">
             </label>
-
             <label>Note
-                <input name="note" maxlength="120"
-                    value="${escapeHTML(record.note || "")}">
+                <input name="note" maxlength="120" value="${escapeHTML(record.note || "")}">
             </label>
-
             <p class="form-note">
                 Stock and sale profits will be recalculated automatically.
+                Saving is blocked if the edited history would create negative stock.
             </p>
         `;
-    }
-
-    // EDIT SALE
-
-    else {
-
+    } else {
         title.textContent = "Edit sale";
-
-        desc.textContent =
-            "Correct the item, quantity, selling price or sale date.";
+        desc.textContent = "Correct the item, quantity, selling price or sale date.";
 
         fields.innerHTML = `
-
             <label>Item
-                <select name="itemId" required>
-                    ${state.items.map(i => `
-                        <option value="${i.id}"
-                            ${i.id === record.itemId ? "selected" : ""}>
-                            ${escapeHTML(i.name)} (${escapeHTML(i.code)})
-                        </option>
-                    `).join("")}
-                </select>
+                <select name="itemId" required>${itemOptions(record.itemId)}</select>
             </label>
-
             <label>Quantity
-                <input name="qty" type="number" min="1"
-                    step="1" required value="${record.qty}">
+                <input name="qty" type="number" min="1" step="1" required value="${record.qty}">
             </label>
-
             <label>Selling price per unit (Rs.)
-                <input name="unitPrice" type="number"
-                    min="0" step="0.01" required
-                    value="${record.unitPrice}">
+                <input name="unitPrice" type="number" min="0" step="0.01" required value="${record.unitPrice}">
             </label>
-
             <label>Sale date
-                <input name="date" type="date"
-                    required value="${record.date}">
+                <input name="date" type="date" required value="${record.date}">
             </label>
-
             <label>Note
-                <input name="note" maxlength="120"
-                    value="${escapeHTML(record.note || "")}">
+                <input name="note" maxlength="120" value="${escapeHTML(record.note || "")}">
             </label>
-
             <p class="form-note">
                 Stock cost and profit will be recalculated automatically.
+                Saving is blocked if the edited history would create negative stock.
             </p>
         `;
     }
@@ -861,90 +776,53 @@ function openEdit(type, id) {
     editModal.classList.add("show");
 }
 
-
 function closeEdit() {
     editModal.classList.remove("show");
     currentEdit = null;
 }
 
-document.getElementById("close-edit-modal")
-    .addEventListener("click", closeEdit);
-
-document.getElementById("cancel-edit")
-    .addEventListener("click", closeEdit);
+document.getElementById("close-edit-modal").addEventListener("click", closeEdit);
+document.getElementById("cancel-edit").addEventListener("click", closeEdit);
 
 editModal.addEventListener("click", e => {
     if (e.target === editModal) closeEdit();
 });
 
 document.addEventListener("click", e => {
-
     const button = e.target.closest("[data-edit-type]");
-
-    if (button) {
-        openEdit(button.dataset.editType, button.dataset.id);
-    }
+    if (button) openEdit(button.dataset.editType, button.dataset.id);
 });
 
-
 // ========================================
-// FIXED STOCK RECALCULATION
+// RECALCULATE STOCK + PROFIT FROM HISTORY
 // ========================================
 
 function isOpeningStock(purchase) {
-
     return purchase.isOpeningStock === true ||
         String(purchase.note || "").trim().toLowerCase() === "opening stock";
 }
 
-
 function recalculateInventory() {
-
-    // 1. Reset all current stock batches.
-
-    state.items.forEach(item => {
-        item.batches = [];
-    });
-
-
-    // 2. Get opening stock purchases separately.
+    state.items.forEach(item => { item.batches = []; });
 
     const openingPurchases = state.purchases.filter(isOpeningStock);
+    const normalPurchases = state.purchases.filter(p => !isOpeningStock(p));
 
-    // 3. Get normal purchases separately.
-
-    const normalPurchases = state.purchases.filter(
-        purchase => !isOpeningStock(purchase)
-    );
-
-
-    // 4. Opening stock MUST be available before normal transactions.
-    // Its entered date must not cause old sales to fail.
+    // Opening stock eka anith transaction walata kalin thiyenawa
 
     for (const purchase of openingPurchases) {
-
         const item = getItem(purchase.itemId);
 
-        if (!item) {
-            throw new Error(
-                "An opening stock record refers to a missing item."
-            );
-        }
+        if (!item) throw new Error("An opening stock record refers to a missing item.");
 
         const qty = Number(purchase.qty);
         const cost = Number(purchase.unitCost);
 
-        if (
-            !Number.isInteger(qty) ||
-            qty < 0 ||
-            !Number.isFinite(cost) ||
-            cost < 0
-        ) {
+        if (!Number.isInteger(qty) || qty < 0 || !Number.isFinite(cost) || cost < 0) {
             throw new Error("Invalid opening stock details.");
         }
 
         if (qty > 0) {
-
             item.batches.push({
                 id: purchase.id,
                 qty,
@@ -957,203 +835,107 @@ function recalculateInventory() {
         purchase.total = qty * cost;
     }
 
-
-    // 5. Combine normal purchases and sales.
-
     const events = [
-
-        ...normalPurchases.map(purchase => ({
-            kind: "purchase",
-            date: purchase.date,
-            id: purchase.id,
-            record: purchase
-        })),
-
-        ...state.sales.map(sale => ({
-            kind: "sale",
-            date: sale.date,
-            id: sale.id,
-            record: sale
-        }))
-
+        ...normalPurchases.map(p => ({ kind: "purchase", date: p.date, id: p.id, record: p })),
+        ...state.sales.map(s => ({ kind: "sale", date: s.date, id: s.id, record: s }))
     ];
 
-
-    // 6. Sort by transaction date.
-    // Purchases on the same date are processed before sales.
+    // Date eken sort. Eka dawasaka purchase, sale walata kalin.
 
     events.sort((a, b) => {
-
         const dateCompare = (a.date || "").localeCompare(b.date || "");
-
         if (dateCompare !== 0) return dateCompare;
-
-        if (a.kind !== b.kind) {
-            return a.kind === "purchase" ? -1 : 1;
-        }
-
-        return a.id.localeCompare(b.id);
+        if (a.kind !== b.kind) return a.kind === "purchase" ? -1 : 1;
+        return String(a.id).localeCompare(String(b.id));
     });
 
-
-    // 7. Process all transactions.
-
     for (const event of events) {
-
         const record = event.record;
-
         const item = getItem(record.itemId);
 
-        if (!item) {
-            throw new Error(
-                "A transaction refers to an item that no longer exists."
-            );
-        }
-
-
-        // PURCHASE
+        if (!item) throw new Error("A transaction refers to an item that no longer exists.");
 
         if (event.kind === "purchase") {
-
             const qty = Number(record.qty);
             const cost = Number(record.unitCost);
 
-            if (
-                !Number.isInteger(qty) ||
-                qty < 1 ||
-                !Number.isFinite(cost) ||
-                cost < 0
-            ) {
+            if (!Number.isInteger(qty) || qty < 1 || !Number.isFinite(cost) || cost < 0) {
                 throw new Error("Invalid purchase details.");
             }
 
             item.batches.push({
-
                 id: record.id,
-
                 qty,
-
                 unitCost: cost,
-
                 date: record.date
-
             });
 
             record.itemName = item.name;
-
             record.total = qty * cost;
-        }
-
-
-        // SALE
-
-        else {
-
+        } else {
             const qty = Number(record.qty);
             const price = Number(record.unitPrice);
 
-            if (
-                !Number.isInteger(qty) ||
-                qty < 1 ||
-                !Number.isFinite(price) ||
-                price < 0
-            ) {
+            if (!Number.isInteger(qty) || qty < 1 || !Number.isFinite(price) || price < 0) {
                 throw new Error("Invalid sale details.");
             }
 
             let remaining = qty;
-
             let cost = 0;
 
-            // FIFO: oldest available stock is used first.
+            // FIFO: palaweni stock eka mulinma
 
-            item.batches.sort((a, b) => {
-
-                return (a.date || "").localeCompare(b.date || "");
-
-            });
-
+            item.batches.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
 
             for (const batch of item.batches) {
-
                 if (remaining <= 0) break;
 
-                const available = Number(batch.qty);
-
-                const take = Math.min(available, remaining);
+                const take = Math.min(Number(batch.qty), remaining);
 
                 batch.qty -= take;
-
                 remaining -= take;
-
                 cost += take * Number(batch.unitCost);
             }
 
-
-            // Only reject when stock is genuinely insufficient.
-
             if (remaining > 0) {
-
                 throw new Error(
-                    `Not enough stock for the sale of "${item.name}" on ${record.date}. Available stock is insufficient.`
+                    `Not enough stock for the sale of "${item.name}" on ${formatDate(record.date)}.`
                 );
             }
 
-
-            // Remove empty stock batches.
-
-            item.batches = item.batches.filter(
-                batch => batch.qty > 0
-            );
-
-
-            // Recalculate sale details.
+            item.batches = item.batches.filter(b => Number(b.qty) > 0);
 
             record.itemName = item.name;
-
             record.total = qty * price;
-
             record.cost = cost;
-
-            record.profit = record.total - record.cost;
+            record.profit = record.total - cost;
         }
     }
 }
-
 
 // ========================================
 // SAVE EDITED RECORDS
 // ========================================
 
 document.getElementById("edit-form").addEventListener("submit", e => {
-
     e.preventDefault();
 
     if (!currentEdit) return;
 
-    const form = new FormData(e.target);
+    const data = Object.fromEntries(new FormData(e.target).entries());
 
-    const data = Object.fromEntries(form.entries());
-
-    // Keep previous data safe in case validation fails.
+    // Validation fail unoth palaweni data ekata yanna
 
     const snapshot = JSON.parse(JSON.stringify(state));
 
     try {
-
         const { type, id } = currentEdit;
 
-
-        // EDIT ITEM
-
         if (type === "item") {
-
             const item = getItem(id);
 
             const name = data.name.trim();
-
             const code = data.code.trim();
-
             const sellPrice = Number(data.sellPrice);
 
             if (!name || !code || !Number.isFinite(sellPrice) || sellPrice < 0) {
@@ -1161,390 +943,264 @@ document.getElementById("edit-form").addEventListener("submit", e => {
             }
 
             const duplicate = state.items.some(i =>
-                i.id !== id &&
-                i.code.toLowerCase() === code.toLowerCase()
+                i.id !== id && i.code.toLowerCase() === code.toLowerCase()
             );
 
-            if (duplicate) {
-                throw new Error("That item code is already used.");
-            }
+            if (duplicate) throw new Error("That item code is already used.");
 
             item.name = name;
-
             item.code = code;
-
             item.sellPrice = sellPrice;
 
-            state.purchases.forEach(p => {
-                if (p.itemId === id) p.itemName = name;
-            });
+            state.purchases.forEach(p => { if (p.itemId === id) p.itemName = name; });
+            state.sales.forEach(s => { if (s.itemId === id) s.itemName = name; });
 
-            state.sales.forEach(s => {
-                if (s.itemId === id) s.itemName = name;
-            });
-        }
-
-
-        // EDIT PURCHASE
-
-        else if (type === "purchase") {
-
+        } else if (type === "purchase") {
             const purchase = state.purchases.find(p => p.id === id);
 
-            if (!purchase) {
-                throw new Error("Purchase record not found.");
-            }
+            if (!purchase) throw new Error("Purchase record not found.");
 
             const qty = Number(data.qty);
-
             const unitCost = Number(data.unitCost);
 
-            if (
-                !Number.isInteger(qty) ||
-                qty < 1 ||
-                !Number.isFinite(unitCost) ||
-                unitCost < 0 ||
-                !data.date
-            ) {
+            if (!Number.isInteger(qty) || qty < 1 || !Number.isFinite(unitCost) || unitCost < 0 || !data.date) {
                 throw new Error("Please enter valid purchase details.");
             }
 
+            const wasOpening = isOpeningStock(purchase);
+
             purchase.itemId = data.itemId;
-
             purchase.qty = qty;
-
             purchase.unitCost = unitCost;
-
             purchase.date = data.date;
-
             purchase.note = data.note.trim();
 
-            // Preserve the opening-stock identity even if its note changes.
-            if (isOpeningStock(snapshot.purchases.find(p => p.id === id))) {
-                purchase.isOpeningStock = true;
-            }
+            // Opening stock eka edit kalath opening stock widihatama thiyenna
+
+            purchase.isOpeningStock = wasOpening;
 
             recalculateInventory();
-        }
 
-
-        // EDIT SALE
-
-        else if (type === "sale") {
-
+        } else if (type === "sale") {
             const sale = state.sales.find(s => s.id === id);
 
-            if (!sale) {
-                throw new Error("Sale record not found.");
-            }
+            if (!sale) throw new Error("Sale record not found.");
 
             const qty = Number(data.qty);
-
             const unitPrice = Number(data.unitPrice);
 
-            if (
-                !Number.isInteger(qty) ||
-                qty < 1 ||
-                !Number.isFinite(unitPrice) ||
-                unitPrice < 0 ||
-                !data.date
-            ) {
+            if (!Number.isInteger(qty) || qty < 1 || !Number.isFinite(unitPrice) || unitPrice < 0 || !data.date) {
                 throw new Error("Please enter valid sale details.");
             }
 
             sale.itemId = data.itemId;
-
             sale.qty = qty;
-
             sale.unitPrice = unitPrice;
-
             sale.date = data.date;
-
             sale.note = data.note.trim();
 
-            // Recalculate ALL stock and profits using the corrected history.
             recalculateInventory();
         }
 
-
-        // SAVE ONLY AFTER ALL CHECKS PASS.
-
         saveState();
-
-        closeEdit();
-
         renderAll();
+        closeEdit();
 
         toast("Changes saved successfully.");
 
     } catch (error) {
-
-        // Restore original data if anything goes wrong.
-
         state = snapshot;
-
-        toast(error.message || "Could not save changes.");
-
+        renderAll();
+        toast(error.message || "Unable to save changes.");
     }
 });
 
-
 // ========================================
-// RENDER ALL SECTIONS
+// CLOUD SYNC (LIVE)
 // ========================================
 
-function renderAll() {
+function readLegacyData() {
+    try {
+        const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (!raw) return null;
 
-    fillItemSelects();
+        const data = normalizeState(JSON.parse(raw));
 
-    renderDashboard();
-
-    renderItems();
-
-    renderPurchases();
-
-    renderSales();
-
-    renderReports();
+        return (data.items.length || data.purchases.length || data.sales.length) ? data : null;
+    } catch {
+        return null;
+    }
 }
 
+async function startCloudSync(user) {
+    stopCloudSync();
 
-// ========================================
-// DATE DEFAULTS
-// ========================================
-
-document.getElementById("purchase-date").value = today();
-
-document.getElementById("sale-date").value = today();
-
-
-// ========================================
-// EXPORT BACKUP
-// ========================================
-
-document.getElementById("export-btn").addEventListener("click", () => {
-
-    const blob = new Blob(
-        [JSON.stringify(state, null, 2)],
-        { type: "application/json" }
-    );
-
-    const url = URL.createObjectURL(blob);
-
-    const a = document.createElement("a");
-
-    a.href = url;
-
-    a.download = `RIORA-backup-${today()}.json`;
-
-    a.click();
-
-    URL.revokeObjectURL(url);
-
-    toast("Backup file downloaded.");
-});
-
-
-// ========================================
-// IMPORT BACKUP
-// ========================================
-
-document.getElementById("import-file").addEventListener("change", async e => {
-
-    const file = e.target.files[0];
-
-    if (!file) return;
-
-    try {
-
-        const data = JSON.parse(await file.text());
-
-        if (
-            !data ||
-            !Array.isArray(data.items) ||
-            !Array.isArray(data.purchases) ||
-            !Array.isArray(data.sales)
-        ) {
-            throw new Error("Invalid backup");
-        }
-
-        if (!confirm(
-            "Importing will replace the data currently saved in this browser. Continue?"
-        )) {
-            return;
-        }
-
-        state = data;
-
-        // Ensure older backups are recalculated using the corrected logic.
-
-        recalculateInventory();
-
-        saveState();
-
-        renderAll();
-
-        toast("Backup imported successfully.");
-
-    } catch (error) {
-
-        toast(error.message || "Could not import backup.");
-
-    }
-
-    e.target.value = "";
-});
-
-
-// ========================================
-// FIREBASE AUTHENTICATION + REAL-TIME CLOUD SYNC
-// ========================================
-
-let authMode = "login";
-
-const authScreen = document.getElementById("auth-screen");
-const authForm = document.getElementById("auth-form");
-const authToggle = document.getElementById("auth-toggle");
-const authTitle = document.getElementById("auth-title");
-const authDescription = document.getElementById("auth-description");
-const authSubmit = document.getElementById("auth-submit");
-const authMessage = document.getElementById("auth-message");
-
-authToggle.addEventListener("click", () => {
-    authMode = authMode === "login" ? "register" : "login";
-    authTitle.textContent = authMode === "login" ? "Sign in to RIORA" : "Create your RIORA account";
-    authDescription.textContent = authMode === "login"
-        ? "Use your private account to access your business data from your phone and computer."
-        : "Create a private account. Your business records will be stored under this account only.";
-    authSubmit.textContent = authMode === "login" ? "Sign in" : "Create account";
-    authToggle.textContent = authMode === "login"
-        ? "New to RIORA? Create your account"
-        : "Already have an account? Sign in";
-    document.getElementById("auth-password").value = "";
-    authMessage.textContent = "";
-});
-
-authForm.addEventListener("submit", async event => {
-    event.preventDefault();
-    authMessage.textContent = "";
-    authSubmit.disabled = true;
-    authSubmit.textContent = authMode === "login" ? "Signing in…" : "Creating account…";
-
-    const email = document.getElementById("auth-email").value.trim();
-    const password = document.getElementById("auth-password").value;
-
-    try {
-        if (authMode === "login") {
-            await signInWithEmailAndPassword(auth, email, password);
-        } else {
-            await createUserWithEmailAndPassword(auth, email, password);
-        }
-    } catch (error) {
-        console.error(error);
-        const messages = {
-            "auth/invalid-credential": "Email or password is incorrect.",
-            "auth/email-already-in-use": "This email already has an account. Please sign in.",
-            "auth/weak-password": "Please use a password with at least 6 characters.",
-            "auth/invalid-email": "Please enter a valid email address.",
-            "auth/operation-not-allowed": "Enable Email/Password sign-in in Firebase Authentication.",
-            "auth/network-request-failed": "Network error. Check your internet connection."
-        };
-        authMessage.textContent = messages[error.code] || error.message || "Could not sign in.";
-    } finally {
-        authSubmit.disabled = false;
-        authSubmit.textContent = authMode === "login" ? "Sign in" : "Create account";
-    }
-});
-
-document.getElementById("logout-btn").addEventListener("click", async () => {
-    await signOut(auth);
-});
-
-async function startCloudForUser(user) {
     currentUser = user;
     cloudReady = false;
-    state = emptyState();
-    document.getElementById("cloud-user").textContent = user.email || "Signed in";
-    authScreen.classList.add("hidden");
-    setConnectionStatus("Loading cloud data…", false);
+    setConnectionStatus("Connecting...", false);
 
+    const ref = userDocRef(user.uid);
+
+    try {
+        const snap = await getDoc(ref);
+
+        if (!snap.exists()) {
+            // Aluth account ekak. Palaweni phone/browser data thiyenawanam eka import karanawa.
+            const legacy = readLegacyData();
+            state = legacy || emptyState();
+
+            await setDoc(ref, {
+                ...JSON.parse(JSON.stringify(normalizeState(state))),
+                updatedAt: serverTimestamp()
+            });
+
+            if (legacy) toast("Old local data imported to your cloud account.");
+        } else {
+            state = normalizeState(snap.data());
+        }
+    } catch (error) {
+        console.error("Initial load failed:", error);
+        setConnectionStatus("Offline", false);
+        toast("Could not load cloud data. Check your internet and Firebase rules.");
+        return;
+    }
+
+    cloudReady = true;
+    renderAll();
+    setConnectionStatus("Live sync on", true);
+
+    cloudUnsubscribe = onSnapshot(ref, snapshot => {
+        // Apiwa karapu write walin enna snapshot eka ignore karanawa
+        if (snapshot.metadata.hasPendingWrites) return;
+        if (!snapshot.exists()) return;
+
+        applyingRemoteSnapshot = true;
+
+        try {
+            state = normalizeState(snapshot.data());
+            renderAll();
+        } finally {
+            applyingRemoteSnapshot = false;
+        }
+
+        setConnectionStatus("Live sync on", true);
+    }, error => {
+        console.error("Live sync error:", error);
+        setConnectionStatus("Sync error", false);
+    });
+}
+
+function stopCloudSync() {
     if (cloudUnsubscribe) {
         cloudUnsubscribe();
         cloudUnsubscribe = null;
     }
 
-    const ref = doc(db, "users", user.uid, "privateData", "main");
+    cloudReady = false;
+}
 
-    try {
-        const existing = await getDoc(ref);
+// ========================================
+// LOGIN / LOGOUT
+// ========================================
 
-        if (!existing.exists()) {
-            // One-time migration from the old localStorage-based RIORA app
-            // on this browser, if the user has not yet created cloud data.
-            let initial = emptyState();
-            try {
-                const old = localStorage.getItem(LEGACY_STORAGE_KEY);
-                if (old) {
-                    const parsed = JSON.parse(old);
-                    if (Array.isArray(parsed.items) &&
-                        Array.isArray(parsed.purchases) &&
-                        Array.isArray(parsed.sales)) {
-                        initial = normalizeState(parsed);
-                        state = initial;
-                        recalculateInventory();
-                        initial = normalizeState(state);
-                    }
-                }
-            } catch (migrationError) {
-                console.warn("Legacy data migration skipped:", migrationError);
-            }
+const $ = id => document.getElementById(id);
 
-            await setDoc(ref, {
-                ...initial,
-                updatedAt: serverTimestamp()
-            });
+function showAuthError(message) {
+    const el = $(AUTH_IDS.error);
+    if (el) el.textContent = message || "";
+    if (message) toast(message);
+}
+
+function friendlyAuthError(error) {
+    const map = {
+        "auth/invalid-credential": "Email or password is wrong.",
+        "auth/invalid-email": "Please enter a valid email address.",
+        "auth/user-not-found": "No account found for this email.",
+        "auth/wrong-password": "Wrong password.",
+        "auth/email-already-in-use": "This email is already registered. Please log in.",
+        "auth/weak-password": "Password must be at least 6 characters.",
+        "auth/too-many-requests": "Too many attempts. Please try again later.",
+        "auth/network-request-failed": "Network error. Check your internet."
+    };
+
+    return map[error.code] || "Login failed. Please try again.";
+}
+
+function showApp(isLoggedIn) {
+    const authScreen = $(AUTH_IDS.authScreen);
+    const appShell = $(AUTH_IDS.appShell);
+
+    if (authScreen) authScreen.style.display = isLoggedIn ? "none" : "";
+    if (appShell) appShell.style.display = isLoggedIn ? "" : "none";
+}
+
+const authForm = $(AUTH_IDS.form);
+
+if (authForm) {
+    authForm.addEventListener("submit", async e => {
+        e.preventDefault();
+        showAuthError("");
+
+        try {
+            await signInWithEmailAndPassword(
+                auth,
+                $(AUTH_IDS.email).value.trim(),
+                $(AUTH_IDS.password).value
+            );
+        } catch (error) {
+            showAuthError(friendlyAuthError(error));
         }
+    });
+}
 
-        cloudUnsubscribe = onSnapshot(ref, snapshot => {
-            if (!snapshot.exists()) return;
-            applyingRemoteSnapshot = true;
-            state = normalizeState(snapshot.data());
-            cloudReady = true;
-            renderAll();
-            applyingRemoteSnapshot = false;
-            setConnectionStatus("Cloud synced", true);
-        }, error => {
-            console.error("Cloud listener error:", error);
-            cloudReady = false;
-            setConnectionStatus("Sync error", false);
-            toast("Could not sync cloud data. Check Firestore rules.");
-        });
-    } catch (error) {
-        console.error("Cloud initialization failed:", error);
-        setConnectionStatus("Cloud connection failed", false);
-        toast("Firebase setup incomplete. Check Authentication and Firestore rules.");
-    }
+const signupButton = $(AUTH_IDS.signup);
+
+if (signupButton) {
+    signupButton.addEventListener("click", async () => {
+        showAuthError("");
+
+        try {
+            await createUserWithEmailAndPassword(
+                auth,
+                $(AUTH_IDS.email).value.trim(),
+                $(AUTH_IDS.password).value
+            );
+        } catch (error) {
+            showAuthError(friendlyAuthError(error));
+        }
+    });
+}
+
+const logoutButton = $(AUTH_IDS.logout);
+
+if (logoutButton) {
+    logoutButton.addEventListener("click", async () => {
+        try {
+            await signOut(auth);
+        } catch (error) {
+            toast("Could not log out. Try again.");
+        }
+    });
 }
 
 onAuthStateChanged(auth, user => {
     if (user) {
-        startCloudForUser(user);
+        showApp(true);
+        startCloudSync(user);
     } else {
+        stopCloudSync();
         currentUser = null;
-        cloudReady = false;
         state = emptyState();
-        if (cloudUnsubscribe) {
-            cloudUnsubscribe();
-            cloudUnsubscribe = null;
-        }
-        authScreen.classList.remove("hidden");
-        document.getElementById("cloud-user").textContent = "";
-        setConnectionStatus("Signed out", false);
         renderAll();
+        showApp(false);
+        setConnectionStatus("Logged out", false);
     }
 });
 
-// Set date defaults and initial empty rendering.
-document.getElementById("purchase-date").value = today();
-document.getElementById("sale-date").value = today();
+// ========================================
+// START
+// ========================================
+
+setDefaultDates();
+showPage("dashboard");
 renderAll();

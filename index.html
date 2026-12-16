@@ -1,8 +1,10 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f4f6fb" />
   <title>RIORA Business Manager</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -128,12 +130,14 @@
         <label>Item name<input id="item-name" required maxlength="80" placeholder="e.g. Handmade flower bouquet"></label>
         <label>Item code <span class="muted">(optional)</span><input id="item-code" maxlength="30" placeholder="e.g. BOU-001"></label>
         <div class="two-col"><label>Opening quantity<input id="item-qty" type="number" min="0" step="1" value="0" required></label><label>Buying price per unit (Rs.)<input id="item-cost" type="number" min="0" step="0.01" value="0" required></label></div>
+        <label>First stock date<input id="item-stock-date" type="date" required></label>
         <label>Usual selling price per unit (Rs.)<input id="item-sell" type="number" min="0" step="0.01" value="0" required></label>
-        <p class="form-note">Opening quantity will be added as your first stock batch at the buying price entered above.</p>
+        <p class="form-note">Enter the date you first bought this opening stock. This date is used as the first stock batch date for FIFO profit calculations.</p>
         <div class="modal-actions"><button type="button" class="button button-light" id="cancel-item">Cancel</button><button type="submit" class="button button-primary">Save item</button></div>
       </form>
     </div>
   </div>
+
   <div class="modal-backdrop" id="edit-modal">
     <div class="modal">
       <div class="modal-heading"><div><h2 id="edit-modal-title">Edit details</h2><p id="edit-modal-description">Update the information below.</p></div><button class="close-button" id="close-edit-modal" aria-label="Close">×</button></div>
@@ -143,6 +147,7 @@
       </form>
     </div>
   </div>
+
   <div class="toast" id="toast" role="status"></div>
 
   <section class="auth-screen" id="auth-screen">
