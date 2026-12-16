@@ -4,7 +4,7 @@ import {
     createUserWithEmailAndPassword, signOut
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
-    getFirestore, doc, getDoc, setDoc, onSnapshot, serverTimestamp
+    getFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 // ========================================
@@ -41,7 +41,7 @@ const today = () => {
 };
 
 function emptyState() {
-    return { items: [], purchases: [], sales: [] };
+    return { items: [], purchases: [], sales: [], bills: [] };
 }
 
 let state = emptyState();
@@ -55,7 +55,8 @@ function normalizeState(data) {
     return {
         items: Array.isArray(data?.items) ? data.items : [],
         purchases: Array.isArray(data?.purchases) ? data.purchases : [],
-        sales: Array.isArray(data?.sales) ? data.sales : []
+        sales: Array.isArray(data?.sales) ? data.sales : [],
+        bills: Array.isArray(data?.bills) ? data.bills : []
     };
 }
 
@@ -171,6 +172,7 @@ function setDefaultDates() {
     setValue("purchase-date", today());
     setValue("sale-date", today());
     setValue("item-stock-date", today());
+    setValue("bill-date", today());
 }
 
 // ========================================
@@ -615,7 +617,7 @@ document.getElementById("item-search").addEventListener("input", renderItems);
 function renderPurchases() {
     document.getElementById("purchases-table").innerHTML = state.purchases.length
         ? table(
-            ["Date", "Item", "Qty", "Buying price", "Total", "Note", "Action"],
+            ["Date", "Item", "Qty", "Buying price", "Total", "Note", "Bill", "Action"],
             state.purchases.map(p => [
                 formatDate(p.date),
                 escapeHTML(p.itemName),
@@ -623,6 +625,7 @@ function renderPurchases() {
                 money(p.unitCost),
                 money(p.total),
                 escapeHTML(p.note || "—"),
+                billButtonsForDate(p.date),
                 actionButtons("purchase", p.id)
             ])
         )
@@ -688,8 +691,10 @@ function renderAll() {
     renderDashboard();
     renderItems();
     renderPurchases();
+    renderBills();
     renderSales();
     renderReports();
+    if (openBillId) renderBillViewer();
 }
 
 // ========================================
@@ -712,7 +717,9 @@ function openEdit(type, id) {
         ? getItem(id)
         : type === "purchase"
             ? state.purchases.find(x => x.id === id)
-            : state.sales.find(x => x.id === id);
+            : type === "bill"
+                ? state.bills.find(x => x.id === id)
+                : state.sales.find(x => x.id === id);
 
     if (!record) return;
 
@@ -737,6 +744,22 @@ function openEdit(type, id) {
                 <input name="sellPrice" type="number" min="0" step="0.01" required value="${record.sellPrice}">
             </label>
             <p class="form-note">Stock quantities and past transaction prices are not changed.</p>
+        `;
+    } else if (type === "bill") {
+        title.textContent = "Edit bill";
+        desc.textContent = "Change the bill date, shop name or note.";
+
+        fields.innerHTML = `
+            <label>Bill date
+                <input name="date" type="date" required value="${record.date}">
+            </label>
+            <label>Shop name
+                <input name="shop" maxlength="60" value="${escapeHTML(record.shop || "")}">
+            </label>
+            <label>Note
+                <input name="note" maxlength="120" value="${escapeHTML(record.note || "")}">
+            </label>
+            <p class="form-note">Use the same date as the stock purchase so the bill shows up in Purchase history.</p>
         `;
     } else if (type === "purchase") {
         title.textContent = "Edit purchase";
@@ -1089,6 +1112,16 @@ document.getElementById("edit-form").addEventListener("submit", e => {
 
             recalculateInventory();
 
+        } else if (type === "bill") {
+            const bill = state.bills.find(b => b.id === id);
+
+            if (!bill) throw new Error("Bill not found.");
+            if (!data.date) throw new Error("Please choose the bill date.");
+
+            bill.date = data.date;
+            bill.shop = (data.shop || "").trim();
+            bill.note = (data.note || "").trim();
+
         } else if (type === "sale") {
             const sale = state.sales.find(s => s.id === id);
 
@@ -1128,6 +1161,405 @@ document.getElementById("edit-form").addEventListener("submit", e => {
         renderAll();
         toast(error.message || "Unable to save changes.");
     }
+});
+
+// ========================================
+// PURCHASE BILLS (PHOTOS)
+// ========================================
+
+const MAX_BILL_PHOTOS = 4;
+const MAX_PHOTO_CHARS = 850000; // keeps every photo safely under Firestore's 1 MB document limit
+const photoCache = new Map();
+let pendingBillFiles = [];
+let pendingPreviewUrls = [];
+let openBillId = null;
+let addPhotosBillId = null;
+
+function photoRef(photoId) {
+    return doc(db, "users", currentUser.uid, "privateData", "billphoto_" + photoId);
+}
+
+async function compressImage(file) {
+    const url = URL.createObjectURL(file);
+
+    try {
+        const img = await new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("Could not read one of the photos."));
+            image.src = url;
+        });
+
+        let maxSide = 1600;
+        let quality = 0.75;
+
+        for (let attempt = 0; attempt < 6; attempt++) {
+            const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+            const dataUrl = canvas.toDataURL("image/jpeg", quality);
+            if (dataUrl.length <= MAX_PHOTO_CHARS) return dataUrl;
+
+            quality = Math.max(0.5, quality - 0.08);
+            maxSide = Math.round(maxSide * 0.85);
+        }
+
+        throw new Error("A photo is too large to save. Try a smaller photo.");
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+async function uploadPhotos(files) {
+    const ids = [];
+
+    try {
+        for (const file of files) {
+            const dataUrl = await compressImage(file);
+            const id = crypto.randomUUID();
+
+            await setDoc(photoRef(id), { data: dataUrl, createdAt: serverTimestamp() });
+
+            photoCache.set(id, dataUrl);
+            ids.push(id);
+        }
+    } catch (error) {
+        await Promise.all(ids.map(id => deleteDoc(photoRef(id)).catch(() => {})));
+        throw error;
+    }
+
+    return ids;
+}
+
+async function getPhotoData(photoId) {
+    if (photoCache.has(photoId)) return photoCache.get(photoId);
+
+    const snap = await getDoc(photoRef(photoId));
+    if (!snap.exists()) throw new Error("Photo not found.");
+
+    const data = snap.data().data;
+    photoCache.set(photoId, data);
+    return data;
+}
+
+function billsForDate(date) {
+    return state.bills.filter(b => b.date === date);
+}
+
+function billButtonsForDate(date) {
+    const bills = billsForDate(date);
+    if (!bills.length) return "—";
+
+    return bills.map((b, i) => `
+        <button class="action-button" data-view-bill="${b.id}">
+            ${bills.length > 1 ? "Bill " + (i + 1) : "View bill"}
+        </button>
+    `).join(" ");
+}
+
+function renderBills() {
+    const bills = [...state.bills].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+
+    document.getElementById("bills-table").innerHTML = bills.length
+        ? table(
+            ["Date", "Shop", "Note", "Photos", "Purchases that day", "Action"],
+            bills.map(b => [
+                formatDate(b.date),
+                escapeHTML(b.shop || "—"),
+                escapeHTML(b.note || "—"),
+                (b.photoIds || []).length,
+                state.purchases.filter(p => p.date === b.date).length,
+                `<div class="action-group">
+                    <button class="action-button" data-view-bill="${b.id}">View</button>
+                    <button class="action-button" data-bill-add="${b.id}">Add photo</button>
+                    <button class="action-button" data-edit-type="bill" data-id="${b.id}">Edit</button>
+                    <button class="action-button danger" data-bill-delete="${b.id}">Delete</button>
+                </div>`
+            ])
+        )
+        : '<div class="empty">No bills uploaded yet.</div>';
+}
+
+// ---- Pick photos for a new bill ----
+
+function renderPendingPreviews() {
+    pendingPreviewUrls.forEach(u => URL.revokeObjectURL(u));
+    pendingPreviewUrls = pendingBillFiles.map(f => URL.createObjectURL(f));
+
+    document.getElementById("bill-previews").innerHTML = pendingBillFiles.map((f, i) => `
+        <div class="bill-thumb">
+            <img src="${pendingPreviewUrls[i]}" alt="Bill photo ${i + 1}">
+            <button type="button" data-remove-pending="${i}" aria-label="Remove photo">×</button>
+        </div>
+    `).join("");
+
+    document.getElementById("bill-pick-count").textContent =
+        `${pendingBillFiles.length} / ${MAX_BILL_PHOTOS} photos`;
+}
+
+document.getElementById("bill-pick-btn").addEventListener("click", () => {
+    document.getElementById("bill-files").click();
+});
+
+document.getElementById("bill-files").addEventListener("change", e => {
+    const files = [...e.target.files];
+    e.target.value = "";
+
+    const room = MAX_BILL_PHOTOS - pendingBillFiles.length;
+
+    if (files.length > room) {
+        toast(`You can add only ${MAX_BILL_PHOTOS} photos to one bill.`);
+    }
+
+    pendingBillFiles.push(...files.slice(0, Math.max(room, 0)));
+    renderPendingPreviews();
+});
+
+document.getElementById("bill-previews").addEventListener("click", e => {
+    const button = e.target.closest("[data-remove-pending]");
+    if (!button) return;
+
+    pendingBillFiles.splice(Number(button.dataset.removePending), 1);
+    renderPendingPreviews();
+});
+
+document.getElementById("bill-form").addEventListener("submit", async e => {
+    e.preventDefault();
+
+    if (!currentUser || !cloudReady) {
+        toast("Not connected to the cloud yet. Please wait a moment.");
+        return;
+    }
+
+    const date = document.getElementById("bill-date").value;
+    const shop = document.getElementById("bill-shop").value.trim();
+    const note = document.getElementById("bill-note").value.trim();
+
+    if (!date) {
+        toast("Please choose the bill date.");
+        return;
+    }
+
+    if (!pendingBillFiles.length) {
+        toast("Please add at least one photo of the bill.");
+        return;
+    }
+
+    const button = document.getElementById("bill-submit");
+    button.disabled = true;
+    button.textContent = "Uploading…";
+
+    try {
+        const photoIds = await uploadPhotos(pendingBillFiles);
+
+        state.bills.unshift({
+            id: crypto.randomUUID(),
+            date,
+            shop,
+            note,
+            photoIds
+        });
+
+        saveState();
+
+        e.target.reset();
+        pendingBillFiles = [];
+        renderPendingPreviews();
+        setValue("bill-date", today());
+
+        renderAll();
+        toast("Bill saved.");
+    } catch (error) {
+        console.error(error);
+        toast(error.message || "Could not save the bill. Try again.");
+    } finally {
+        button.disabled = false;
+        button.textContent = "Save bill";
+    }
+});
+
+// ---- Add photos to an existing bill ----
+
+const addPhotosInput = document.createElement("input");
+addPhotosInput.type = "file";
+addPhotosInput.accept = "image/*";
+addPhotosInput.multiple = true;
+addPhotosInput.hidden = true;
+document.body.appendChild(addPhotosInput);
+
+addPhotosInput.addEventListener("change", async () => {
+    const files = [...addPhotosInput.files];
+    addPhotosInput.value = "";
+
+    const bill = state.bills.find(b => b.id === addPhotosBillId);
+    if (!bill || !files.length) return;
+
+    if (!currentUser || !cloudReady) {
+        toast("Not connected to the cloud yet.");
+        return;
+    }
+
+    const room = MAX_BILL_PHOTOS - (bill.photoIds || []).length;
+
+    if (room <= 0) {
+        toast(`This bill already has ${MAX_BILL_PHOTOS} photos.`);
+        return;
+    }
+
+    if (files.length > room) toast(`Only ${room} more photo(s) can be added to this bill.`);
+
+    toast("Uploading…");
+
+    try {
+        const ids = await uploadPhotos(files.slice(0, room));
+        bill.photoIds = [...(bill.photoIds || []), ...ids];
+
+        saveState();
+        renderAll();
+        toast("Photo added to the bill.");
+    } catch (error) {
+        console.error(error);
+        toast(error.message || "Could not upload the photo.");
+    }
+});
+
+// ---- View a bill ----
+
+const billModal = document.getElementById("bill-modal");
+
+function closeBillViewer() {
+    billModal.classList.remove("show");
+    openBillId = null;
+}
+
+function renderBillViewer() {
+    const bill = state.bills.find(b => b.id === openBillId);
+
+    if (!bill) {
+        closeBillViewer();
+        return;
+    }
+
+    document.getElementById("bill-modal-title").textContent = "Bill · " + formatDate(bill.date);
+    document.getElementById("bill-modal-sub").textContent =
+        [bill.shop, bill.note].filter(Boolean).join(" — ") || "Purchase bill";
+
+    const purchases = state.purchases.filter(p => p.date === bill.date);
+
+    document.getElementById("bill-modal-purchases").innerHTML = purchases.length
+        ? `Stock added on this date:<ul>${purchases.map(p =>
+            `<li>${escapeHTML(p.itemName)} × ${p.qty} — ${money(p.total)}</li>`
+        ).join("")}</ul>`
+        : "No stock purchases are recorded on this date yet.";
+
+    const photos = document.getElementById("bill-modal-photos");
+
+    photos.innerHTML = (bill.photoIds || []).map(id => `
+        <div class="bill-photo" data-photo="${id}">
+            <div class="photo-loading">Loading photo…</div>
+            <div class="bill-photo-actions">
+                <button class="action-button danger" data-remove-photo="${id}">Remove photo</button>
+            </div>
+        </div>
+    `).join("");
+
+    (bill.photoIds || []).forEach(async id => {
+        const box = photos.querySelector(`[data-photo="${id}"]`);
+        if (!box) return;
+
+        try {
+            const data = await getPhotoData(id);
+            const loading = box.querySelector(".photo-loading");
+            if (loading) loading.outerHTML = `<img src="${data}" alt="Bill photo">`;
+        } catch {
+            const loading = box.querySelector(".photo-loading");
+            if (loading) loading.textContent = "Could not load this photo.";
+        }
+    });
+}
+
+function openBillViewer(id) {
+    openBillId = id;
+    renderBillViewer();
+    if (openBillId) billModal.classList.add("show");
+}
+
+document.getElementById("close-bill-modal").addEventListener("click", closeBillViewer);
+
+billModal.addEventListener("click", e => {
+    if (e.target === billModal) closeBillViewer();
+});
+
+// ---- Delete bill / remove photo ----
+
+async function deleteBill(id) {
+    const bill = state.bills.find(b => b.id === id);
+    if (!bill) return;
+
+    if (!confirm(`Delete the bill from ${formatDate(bill.date)} and its ${(bill.photoIds || []).length} photo(s)?`)) return;
+
+    const ids = bill.photoIds || [];
+
+    state.bills = state.bills.filter(b => b.id !== id);
+    if (openBillId === id) closeBillViewer();
+
+    saveState();
+    renderAll();
+
+    await Promise.all(ids.map(pid => deleteDoc(photoRef(pid)).catch(() => {})));
+    ids.forEach(pid => photoCache.delete(pid));
+
+    toast("Bill deleted.");
+}
+
+async function removePhoto(photoId) {
+    const bill = state.bills.find(b => (b.photoIds || []).includes(photoId));
+    if (!bill) return;
+
+    if (bill.photoIds.length === 1) {
+        toast("A bill needs at least one photo. Delete the whole bill instead.");
+        return;
+    }
+
+    if (!confirm("Remove this photo from the bill?")) return;
+
+    bill.photoIds = bill.photoIds.filter(id => id !== photoId);
+
+    saveState();
+    renderAll();
+
+    await deleteDoc(photoRef(photoId)).catch(() => {});
+    photoCache.delete(photoId);
+
+    toast("Photo removed.");
+}
+
+document.addEventListener("click", e => {
+    const view = e.target.closest("[data-view-bill]");
+    if (view) return openBillViewer(view.dataset.viewBill);
+
+    const add = e.target.closest("[data-bill-add]");
+    if (add) {
+        addPhotosBillId = add.dataset.billAdd;
+        addPhotosInput.click();
+        return;
+    }
+
+    const del = e.target.closest("[data-bill-delete]");
+    if (del) return deleteBill(del.dataset.billDelete);
+
+    const remove = e.target.closest("[data-remove-photo]");
+    if (remove) return removePhoto(remove.dataset.removePhoto);
+
+    const img = e.target.closest(".bill-photo img");
+    if (img) img.closest(".bill-photo").classList.toggle("zoomed");
 });
 
 // ========================================
@@ -1346,7 +1778,7 @@ document.getElementById("import-file").addEventListener("change", async e => {
     try {
         const imported = normalizeState(JSON.parse(await file.text()));
 
-        if (!imported.items.length && !imported.purchases.length && !imported.sales.length) {
+        if (!imported.items.length && !imported.purchases.length && !imported.sales.length && !imported.bills.length) {
             toast("That backup file is empty or invalid.");
             return;
         }

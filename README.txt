@@ -38,3 +38,9 @@ NOTES
 - Never publish Firebase Admin SDK credentials or service account JSON files.
 - Firestore has usage quotas on the free Spark plan. Monitor Firebase usage.
 - Export backups regularly.
+
+PURCHASE BILLS (NEW)
+- Purchases page > "Purchase bills": upload up to 4 photos per bill with the bill date (any past date works).
+- Purchase history shows a "Bill" button for every purchase that has a bill on the same date.
+- Photos are compressed and stored in your private Firestore space (no Firebase Storage / paid plan needed). No change to firestore.rules is needed.
+- Export backup saves bill details only, not the photo files themselves.
