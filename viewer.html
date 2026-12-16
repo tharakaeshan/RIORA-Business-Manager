@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RIORA Offline Viewer</title>
+<style>
+  :root { --ink:#182230; --muted:#788496; --line:#e8edf3; --primary:#3568e8; --green:#15966a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Arial,sans-serif; font-size:14px; background:#f5f7fb; color:var(--ink); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:16px 22px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+  header h1 { margin:0; font-size:18px; }
+  header small { color:var(--muted); display:block; margin-top:2px; }
+  .btn { background:var(--primary); color:#fff; border:0; border-radius:8px; padding:10px 14px; font-size:13px; cursor:pointer; font-weight:600; }
+  .btn.light { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .tab { padding:8px 14px; border-radius:20px; border:1px solid var(--line); background:#fff; cursor:pointer; font-size:13px; }
+  .tab.active { background:var(--primary); color:#fff; border-color:var(--primary); }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-bottom:16px; }
+  .stat { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .stat span { color:var(--muted); font-size:12px; }
+  .stat strong { display:block; font-size:20px; margin-top:4px; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-size:12px; font-weight:600; }
+  .pos { color:var(--green); font-weight:600; }
+  .empty { padding:30px; text-align:center; color:var(--muted); }
+  .welcome { text-align:center; padding:60px 20px; color:var(--muted); line-height:1.7; }
+  .bills { display:grid; gap:14px; }
+  .bill { border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .bill h4 { margin:0 0 4px; }
+  .bill p { margin:0 0 10px; color:var(--muted); }
+  .photos { display:flex; flex-wrap:wrap; gap:10px; }
+  .photos img { height:140px; border-radius:8px; border:1px solid var(--line); cursor:zoom-in; }
+  .missing { font-size:12px; color:#c43d4c; }
+  #lightbox { display:none; position:fixed; inset:0; background:#000d; z-index:5; align-items:center; justify-content:center; padding:14px; }
+  #lightbox.show { display:flex; }
+  #lightbox img { max-width:100%; max-height:100%; border-radius:8px; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>RIORA · Offline Viewer</h1><small id="source">No backup opened yet. Works without internet.</small></div>
+  <div>
+    <button class="btn" id="open-folder">Open backup folder</button>
+    <button class="btn light" id="open-file">Open backup file (.json)</button>
+    <input type="file" id="folder-input" webkitdirectory hidden>
+    <input type="file" id="file-input" accept=".json,application/json" hidden>
+  </div>
+</header>
+<main id="app">
+  <div class="welcome">
+    <strong>Open your backup to see all your data.</strong><br>
+    Click <b>Open backup folder</b> and choose the folder you set in RIORA (it contains <code>riora-latest.json</code> and a <code>photos</code> folder).<br>
+    Or click <b>Open backup file</b> and choose a downloaded backup .json file.<br>
+    This page only reads your files. Nothing is uploaded anywhere.
+  </div>
+</main>
+<div id="lightbox"><img alt=""></div>
+
+<script>
+let data = null;
+let photoUrls = {};
+let tab = "summary";
+
+const money = v => "Rs. " + Number(v || 0).toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const fdate = d => d ? new Date(d + "T00:00:00").toLocaleDateString("en-GB") : "—";
+const sum = (arr, f) => arr.reduce((s, x) => s + Number(f(x) || 0), 0);
+
+function table(headers, rows) {
+  if (!rows.length) return '<div class="empty">Nothing recorded.</div>';
+  return `<table><thead><tr>${headers.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${
+    rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")
+  }</tbody></table>`;
+}
+
+function normalize(raw) {
+  return {
+    exportedAt: raw.exportedAt || "",
+    items: raw.items || [], purchases: raw.purchases || [],
+    sales: raw.sales || [], bills: raw.bills || [],
+    photos: raw.photos || {}
+  };
+}
+
+function setData(raw, label) {
+  data = normalize(raw);
+  Object.entries(data.photos).forEach(([id, url]) => { photoUrls[id] = url; });
+  const when = data.exportedAt ? " · saved " + new Date(data.exportedAt).toLocaleString("en-GB") : "";
+  document.getElementById("source").textContent = label + when;
+  tab = "summary";
+  render();
+}
+
+function render() {
+  if (!data) return;
+  const stock = i => sum(i.batches || [], b => b.qty);
+  const tabs = [["summary","Summary"],["items","Items & Stock"],["purchases","Purchases"],["sales","Sales"],["bills","Bills"]];
+
+  let body = "";
+  if (tab === "summary") {
+    body = `<div class="stats">
+      <div class="stat"><span>Items</span><strong>${data.items.length}</strong></div>
+      <div class="stat"><span>Stock units</span><strong>${sum(data.items, stock)}</strong></div>
+      <div class="stat"><span>Purchase value</span><strong>${money(sum(data.purchases, p => p.total))}</strong></div>
+      <div class="stat"><span>Total sales</span><strong>${money(sum(data.sales, s => s.total))}</strong></div>
+      <div class="stat"><span>Gross profit</span><strong class="pos">${money(sum(data.sales, s => s.profit))}</strong></div>
+      <div class="stat"><span>Stock value (cost)</span><strong>${money(sum(data.items, i => sum(i.batches || [], b => b.qty * b.unitCost)))}</strong></div>
+      <div class="stat"><span>Bills saved</span><strong>${data.bills.length}</strong></div>
+    </div>`;
+  } else if (tab === "items") {
+    body = `<div class="panel">${table(["Item","Code","In stock","Usual sell price"],
+      data.items.map(i => [esc(i.name), esc(i.code), stock(i), money(i.sellPrice)]))}</div>`;
+  } else if (tab === "purchases") {
+    body = `<div class="panel">${table(["Date","Item","Qty","Buying price","Total","Note","Bill"],
+      data.purchases.map(p => {
+        const bills = data.bills.filter(b => b.date === p.date);
+        const link = bills.length ? bills.map((b, i) => `<a href="#" data-bill="${b.id}">${bills.length > 1 ? "Bill " + (i+1) : "View bill"}</a>`).join(" ") : "—";
+        return [fdate(p.date), esc(p.itemName), p.qty, money(p.unitCost), money(p.total), esc(p.note || "—"), link];
+      }))}</div>`;
+  } else if (tab === "sales") {
+    body = `<div class="panel">${table(["Date","Item","Qty","Selling price","Total","Cost","Delivery","Profit"],
+      data.sales.map(s => [fdate(s.date), esc(s.itemName), s.qty, money(s.unitPrice), money(s.total), money(s.cost), money(s.deliveryCost || 0), `<span class="pos">${money(s.profit)}</span>`]))}</div>`;
+  } else {
+    const bills = [...data.bills].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    body = bills.length ? `<div class="bills">${bills.map(b => `
+      <div class="bill" id="bill-${b.id}">
+        <h4>${fdate(b.date)}${b.shop ? " · " + esc(b.shop) : ""}</h4>
+        <p>${esc(b.note || "")}${data.purchases.filter(p => p.date === b.date).map(p => `<br>• ${esc(p.itemName)} × ${p.qty} — ${money(p.total)}`).join("")}</p>
+        <div class="photos">${(b.photoIds || []).map(id => photoUrls[id]
+          ? `<img src="${photoUrls[id]}" data-zoom alt="Bill photo">`
+          : `<span class="missing">Photo not found in this backup (${esc(id.slice(0,8))}…). Open the whole backup folder to see photos.</span>`).join("")}</div>
+      </div>`).join("")}</div>` : '<div class="panel"><div class="empty">No bills saved.</div></div>';
+  }
+
+  document.getElementById("app").innerHTML =
+    `<div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${k === tab ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>${body}`;
+}
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-tab]");
+  if (t) { tab = t.dataset.tab; render(); return; }
+
+  const bill = e.target.closest("[data-bill]");
+  if (bill) {
+    e.preventDefault();
+    tab = "bills"; render();
+    document.getElementById("bill-" + bill.dataset.bill)?.scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+
+  const z = e.target.closest("[data-zoom]");
+  if (z) {
+    const lb = document.getElementById("lightbox");
+    lb.querySelector("img").src = z.src;
+    lb.classList.add("show");
+    return;
+  }
+
+  if (e.target.closest("#lightbox")) document.getElementById("lightbox").classList.remove("show");
+});
+
+document.getElementById("open-folder").onclick = () => document.getElementById("folder-input").click();
+document.getElementById("open-file").onclick = () => document.getElementById("file-input").click();
+
+document.getElementById("folder-input").addEventListener("change", async e => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  if (!files.length) return;
+
+  const rel = f => f.webkitRelativePath || f.name;
+  const jsonFile = files.find(f => f.name === "riora-latest.json") ||
+    files.filter(f => /riora-backup-.*\.json$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name))[0];
+
+  if (!jsonFile) { alert("No RIORA backup file found in that folder."); return; }
+
+  photoUrls = {};
+  files.filter(f => /\/photos\/[^/]+\.jpg$/i.test(rel(f))).forEach(f => {
+    photoUrls[f.name.replace(/\.jpg$/i, "")] = URL.createObjectURL(f);
+  });
+
+  try { setData(JSON.parse(await jsonFile.text()), "Folder: " + rel(jsonFile).split("/")[0]); }
+  catch { alert("Could not read the backup file."); }
+});
+
+document.getElementById("file-input").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+
+  photoUrls = {};
+  try { setData(JSON.parse(await file.text()), "File: " + file.name); }
+  catch { alert("Could not read that file."); }
+});
+</script>
+</body>
+</html>

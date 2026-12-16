@@ -44,3 +44,11 @@ PURCHASE BILLS (NEW)
 - Purchase history shows a "Bill" button for every purchase that has a bill on the same date.
 - Photos are compressed and stored in your private Firestore space (no Firebase Storage / paid plan needed). No change to firestore.rules is needed.
 - Export backup saves bill details only, not the photo files themselves.
+
+LOCAL BACKUP ON YOUR LAPTOP (NEW)
+- Top bar > "Set backup folder" (Chrome / Edge on a laptop only). Choose a folder once.
+- After that, every change saves riora-latest.json, a dated riora-backup-YYYY-MM-DD.json and all bill photos (photos folder) into that folder automatically, a few seconds after each change.
+- Each time you open the site in a new browser session, click "Allow backup folder" once (the browser asks permission again). Backup runs while the site is open and online.
+- "Export backup" now includes bill photos inside the one JSON file. Import restores them too.
+- viewer.html: double-click it on your laptop (no internet or Firebase needed), click "Open backup folder" and pick the backup folder. You can see items, stock, purchases, sales, bills and photos.
+- Upload viewer.html with the other files only if you want it online too. Keep a copy on the laptop next to the backup folder.

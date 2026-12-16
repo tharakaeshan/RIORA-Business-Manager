@@ -72,6 +72,7 @@ function saveState() {
 
     saveQueue = saveQueue
         .then(() => setDoc(ref, { ...payload, updatedAt: serverTimestamp() }))
+        .then(() => scheduleBackup())
         .catch(error => {
             console.error("Cloud save failed:", error);
             toast("Cloud save failed. Check your internet and Firebase settings.");
@@ -1563,6 +1564,199 @@ document.addEventListener("click", e => {
 });
 
 // ========================================
+// AUTO BACKUP TO A FOLDER ON THIS COMPUTER
+// ========================================
+
+const backupBtn = document.getElementById("backup-folder-btn");
+let backupDir = null;        // folder handle with permission
+let pendingBackupDir = null; // saved folder that needs one click to allow again
+let backupTimer = null;
+let backupRunning = false;
+let backupAgain = false;
+let lastBackupText = "";
+
+function idbOpen() {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open("riora-local", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("kv");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+async function idbGet(key) {
+    const dbi = await idbOpen();
+    return new Promise((resolve, reject) => {
+        const req = dbi.transaction("kv").objectStore("kv").get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+async function idbSet(key, value) {
+    const dbi = await idbOpen();
+    return new Promise((resolve, reject) => {
+        const tx = dbi.transaction("kv", "readwrite");
+        tx.objectStore("kv").put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+function updateBackupButton(extra) {
+    if (!backupBtn) return;
+
+    if (backupDir) {
+        backupBtn.textContent = "✓ Backup folder" + (lastBackupText ? " · " + lastBackupText : "");
+        backupBtn.title = extra || "Every change is saved to your chosen folder automatically.";
+    } else if (pendingBackupDir) {
+        backupBtn.textContent = "Allow backup folder";
+        backupBtn.title = "Click once to allow saving to your backup folder again.";
+    } else {
+        backupBtn.textContent = "Set backup folder";
+        backupBtn.title = "Choose a folder on this computer. All data and bill photos are saved there automatically.";
+    }
+}
+
+async function writeBackupFile(dir, name, content) {
+    const handle = await dir.getFileHandle(name, { create: true });
+    const writable = await handle.createWritable();
+    await writable.write(content);
+    await writable.close();
+}
+
+async function fileExists(dir, name) {
+    try {
+        await dir.getFileHandle(name);
+        return true;
+    } catch (error) {
+        if (error.name === "NotFoundError") return false;
+        throw error;
+    }
+}
+
+async function runBackup() {
+    if (!backupDir || !cloudReady || !currentUser) return;
+
+    if (backupRunning) {
+        backupAgain = true;
+        return;
+    }
+
+    backupRunning = true;
+
+    try {
+        const json = JSON.stringify({
+            exportedAt: new Date().toISOString(),
+            ...normalizeState(state)
+        }, null, 2);
+
+        await writeBackupFile(backupDir, "riora-latest.json", json);
+        await writeBackupFile(backupDir, `riora-backup-${today()}.json`, json);
+
+        const photosDir = await backupDir.getDirectoryHandle("photos", { create: true });
+        const ids = state.bills.flatMap(b => b.photoIds || []);
+
+        for (const id of ids) {
+            try {
+                if (await fileExists(photosDir, id + ".jpg")) continue;
+
+                const data = await getPhotoData(id);
+                const blob = await (await fetch(data)).blob();
+                await writeBackupFile(photosDir, id + ".jpg", blob);
+            } catch (error) {
+                if (error.name === "NotAllowedError" || error.name === "SecurityError") throw error;
+                console.warn("Photo backup skipped:", id, error);
+            }
+        }
+
+        const now = new Date();
+        lastBackupText = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+        updateBackupButton();
+    } catch (error) {
+        console.error("Backup failed:", error);
+
+        if (error.name === "NotAllowedError" || error.name === "SecurityError" || error.name === "NotFoundError") {
+            pendingBackupDir = backupDir;
+            backupDir = null;
+            lastBackupText = "";
+            updateBackupButton();
+            toast("Backup folder needs permission again. Click \"Allow backup folder\".");
+        } else {
+            toast("Backup to folder failed. Check the folder and try again.");
+        }
+    } finally {
+        backupRunning = false;
+
+        if (backupAgain) {
+            backupAgain = false;
+            scheduleBackup();
+        }
+    }
+}
+
+function scheduleBackup() {
+    if (!backupDir) return;
+
+    clearTimeout(backupTimer);
+    backupTimer = setTimeout(runBackup, 4000);
+}
+
+async function initBackupFolder() {
+    if (!backupBtn) return;
+
+    if (!("showDirectoryPicker" in window)) {
+        backupBtn.hidden = true;
+        return;
+    }
+
+    try {
+        const saved = await idbGet("backupDir");
+
+        if (saved) {
+            const permission = await saved.queryPermission({ mode: "readwrite" });
+
+            if (permission === "granted") backupDir = saved;
+            else pendingBackupDir = saved;
+        }
+    } catch (error) {
+        console.warn("Could not restore backup folder:", error);
+    }
+
+    updateBackupButton();
+    scheduleBackup();
+}
+
+backupBtn?.addEventListener("click", async () => {
+    try {
+        if (pendingBackupDir) {
+            const permission = await pendingBackupDir.requestPermission({ mode: "readwrite" });
+
+            if (permission === "granted") {
+                backupDir = pendingBackupDir;
+                pendingBackupDir = null;
+                updateBackupButton();
+                toast("Backup folder is on.");
+                runBackup();
+                return;
+            }
+        }
+
+        const dir = await window.showDirectoryPicker({ mode: "readwrite" });
+
+        await idbSet("backupDir", dir);
+        backupDir = dir;
+        pendingBackupDir = null;
+        updateBackupButton();
+
+        toast("Backup folder set. Saving your data and photos…");
+        runBackup();
+    } catch (error) {
+        if (error.name !== "AbortError") toast("Could not set the backup folder.");
+    }
+});
+
+// ========================================
 // CLOUD SYNC (LIVE)
 // ========================================
 
@@ -1615,6 +1809,7 @@ async function startCloudSync(user) {
     cloudReady = true;
     renderAll();
     setConnectionStatus("Live sync on", true);
+    scheduleBackup();
 
     cloudUnsubscribe = onSnapshot(ref, snapshot => {
         // Apiwa karapu write walin enna snapshot eka ignore karanawa
@@ -1631,6 +1826,7 @@ async function startCloudSync(user) {
         }
 
         setConnectionStatus("Live sync on", true);
+        scheduleBackup();
     }, error => {
         console.error("Live sync error:", error);
         setConnectionStatus("Sync error", false);
@@ -1753,20 +1949,47 @@ onAuthStateChanged(auth, user => {
 // EXPORT / IMPORT BACKUP
 // ========================================
 
-document.getElementById("export-btn").addEventListener("click", () => {
-    const data = JSON.stringify(normalizeState(state), null, 2);
-    const blob = new Blob([data], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
+document.getElementById("export-btn").addEventListener("click", async () => {
+    const button = document.getElementById("export-btn");
+    button.disabled = true;
 
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `riora-backup-${today()}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    try {
+        toast("Preparing backup with bill photos…");
 
-    URL.revokeObjectURL(url);
-    toast("Backup downloaded.");
+        const photos = {};
+
+        for (const id of state.bills.flatMap(b => b.photoIds || [])) {
+            try {
+                photos[id] = await getPhotoData(id);
+            } catch (error) {
+                console.warn("Photo missing from backup:", id, error);
+            }
+        }
+
+        const data = JSON.stringify({
+            exportedAt: new Date().toISOString(),
+            ...normalizeState(state),
+            photos
+        });
+
+        const blob = new Blob([data], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `riora-backup-${today()}.json`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        URL.revokeObjectURL(url);
+        toast("Backup downloaded (with bill photos).");
+    } catch (error) {
+        console.error(error);
+        toast("Could not create the backup.");
+    } finally {
+        button.disabled = false;
+    }
 });
 
 document.getElementById("import-file").addEventListener("change", async e => {
@@ -1776,7 +1999,9 @@ document.getElementById("import-file").addEventListener("change", async e => {
     if (!file) return;
 
     try {
-        const imported = normalizeState(JSON.parse(await file.text()));
+        const raw = JSON.parse(await file.text());
+        const imported = normalizeState(raw);
+        const importedPhotos = raw && typeof raw.photos === "object" && raw.photos ? raw.photos : {};
 
         if (!imported.items.length && !imported.purchases.length && !imported.sales.length && !imported.bills.length) {
             toast("That backup file is empty or invalid.");
@@ -1785,6 +2010,17 @@ document.getElementById("import-file").addEventListener("change", async e => {
 
         if (!confirm("Importing will replace ALL current data with the backup. Continue?")) {
             return;
+        }
+
+        const photoEntries = Object.entries(importedPhotos);
+
+        if (photoEntries.length) {
+            toast("Restoring bill photos…");
+
+            for (const [id, data] of photoEntries) {
+                await setDoc(photoRef(id), { data, createdAt: serverTimestamp() });
+                photoCache.set(id, data);
+            }
         }
 
         state = imported;
@@ -1804,3 +2040,4 @@ document.getElementById("import-file").addEventListener("change", async e => {
 setDefaultDates();
 showPage("dashboard");
 renderAll();
+initBackupFolder();
