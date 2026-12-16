@@ -1,4 +1,3 @@
-
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
 
 :root {
@@ -165,41 +164,6 @@ body {
 
 .page { display:none; }
 .page.active { display:block; }
-
-.welcome {
-  background:linear-gradient(110deg,#1d3975,#3568e8);
-  color:white;
-  border-radius:14px;
-  padding:25px 29px;
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  margin-bottom:20px;
-  box-shadow:var(--shadow);
-}
-
-.welcome .eyebrow { color:#c3d2ff; }
-
-.welcome h2 {
-  font-size:21px;
-  margin:0 0 6px;
-}
-
-.welcome p:last-child {
-  margin:0;
-  color:#dce5ff;
-  font-size:12px;
-}
-
-.welcome-icon {
-  width:58px;
-  height:58px;
-  border-radius:16px;
-  background:#ffffff20;
-  display:grid;
-  place-items:center;
-  font-size:31px;
-}
 
 .stats-grid {
   display:grid;
@@ -579,10 +543,6 @@ footer span { padding:0 5px; }
   font-size:16px;
 }
 
-.welcome {
-  background:linear-gradient(112deg,#172b58 0%,#2d55a6 58%,#4778e8 100%);
-}
-
 .nav-link.active {
   font-weight:800;
   box-shadow:inset 3px 0 0 var(--primary);
@@ -774,25 +734,22 @@ select {
 }
 
 @media (max-width:720px) {
+  :root { --mobile-nav-h:64px; }
+
   body {
     background:#f4f6fb;
-    padding-bottom:calc(78px + env(safe-area-inset-bottom));
+    padding-bottom:env(safe-area-inset-bottom);
   }
 
+  /* Sidebar wrapper hari: brand + nav body ekata direct enawa */
   .sidebar {
-    position:relative;
-    inset:auto;
-    width:100%;
-    height:auto;
-    padding:12px 16px 8px;
-    border:0;
-    background:#f4f6fb;
-    z-index:5;
+    display:contents;
   }
 
   .brand {
-    padding:0 2px;
+    padding:12px 18px 8px;
     min-height:42px;
+    background:#f4f6fb;
   }
 
   .brand-mark {
@@ -804,25 +761,27 @@ select {
   .brand strong { font-size:16px; }
   .brand small { font-size:10px; }
 
+  /* Category menu eka udata (scroll karaddith udinma thiyenawa) */
   .sidebar nav {
-    position:fixed;
-    left:0;
-    right:0;
-    bottom:0;
+    position:sticky;
+    top:0;
     z-index:30;
+    box-sizing:border-box;
+    height:var(--mobile-nav-h);
     display:grid;
     grid-template-columns:repeat(5,minmax(0,1fr));
     gap:2px;
-    padding:8px 7px calc(8px + env(safe-area-inset-bottom));
+    padding:6px 7px;
     background:rgba(255,255,255,.97);
-    border-top:1px solid #e6eaf1;
-    box-shadow:0 -8px 25px rgba(25,45,80,.08);
+    border-bottom:1px solid #e6eaf1;
+    box-shadow:0 8px 25px rgba(25,45,80,.07);
     backdrop-filter:blur(16px);
   }
 
   .nav-link {
     min-width:0;
-    min-height:52px;
+    height:100%;
+    min-height:0;
     padding:5px 2px;
     border-radius:11px;
     display:flex;
@@ -861,7 +820,7 @@ select {
 
   .topbar {
     position:sticky;
-    top:0;
+    top:var(--mobile-nav-h);
     z-index:4;
     margin:0 -13px 15px;
     padding:10px 13px 12px;
@@ -897,27 +856,6 @@ select {
 
   .top-actions #logout-btn { display:none; }
   .cloud-user { display:none; }
-
-  .welcome {
-    min-height:118px;
-    padding:18px;
-    border-radius:17px;
-    margin-bottom:13px;
-  }
-
-  .welcome h2 { font-size:19px; }
-
-  .welcome p:last-child {
-    max-width:230px;
-    font-size:11px;
-    line-height:1.5;
-  }
-
-  .welcome-icon {
-    width:46px;
-    height:46px;
-    font-size:24px;
-  }
 
   .stats-grid {
     grid-template-columns:repeat(2,minmax(0,1fr));
@@ -1118,7 +1056,7 @@ select {
   .toast {
     left:12px;
     right:12px;
-    bottom:calc(88px + env(safe-area-inset-bottom));
+    bottom:calc(20px + env(safe-area-inset-bottom));
     text-align:center;
     font-size:11px;
   }
@@ -1162,7 +1100,6 @@ select {
   .content-grid { grid-template-columns:1fr; }
 }
 
-
 /* ========================================
    RIORA LOGO
    ======================================== */
@@ -1190,7 +1127,6 @@ select {
   }
 }
 
-
 /* ========================================
    EDIT + DELETE BUTTONS
    ======================================== */
@@ -1212,7 +1148,6 @@ select {
   border-color:#d64b55;
   color:#fff;
 }
-
 
 /* ========================================
    REPORT CARDS (5 cards with delivery)
