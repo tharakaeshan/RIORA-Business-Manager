@@ -1161,3 +1161,31 @@ select {
   }
   .content-grid { grid-template-columns:1fr; }
 }
+
+
+/* ========================================
+   RIORA LOGO
+   ======================================== */
+
+.brand-logo {
+  width:42px;
+  height:42px;
+  border-radius:50%;
+  object-fit:cover;
+  display:block;
+  flex-shrink:0;
+  background:#03070f;
+  box-shadow:0 4px 14px #1e6bff55;
+}
+
+.auth-brand .brand-logo {
+  width:56px;
+  height:56px;
+}
+
+@media (max-width: 900px) {
+  .brand-logo {
+    width:40px;
+    height:40px;
+  }
+}

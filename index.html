@@ -4,14 +4,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#f4f6fb" />
+  <meta name="theme-color" content="#03070f" />
   <title>RIORA Business Manager</title>
+
+  <!-- App icon / Home screen -->
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="RIORA" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-mark">R</div>
+      <img class="brand-logo" src="icons/icon-192.png" alt="RIORA Store logo">
       <div><strong>RIORA</strong><small>Business management</small></div>
     </div>
     <nav>
@@ -152,7 +161,7 @@
 
   <section class="auth-screen" id="auth-screen">
     <div class="auth-card">
-      <div class="auth-brand"><div class="brand-mark">R</div><div><strong>RIORA</strong><small>Business Manager</small></div></div>
+      <div class="auth-brand"><img class="brand-logo" src="icons/icon-192.png" alt="RIORA Store logo"><div><strong>RIORA</strong><small>Business Manager</small></div></div>
       <h1 id="auth-title">Sign in to RIORA</h1>
       <p id="auth-description">Use your private account to access your business data from your phone and computer.</p>
       <form id="auth-form">
