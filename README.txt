@@ -52,3 +52,9 @@ LOCAL BACKUP ON YOUR LAPTOP (NEW)
 - "Export backup" now includes bill photos inside the one JSON file. Import restores them too.
 - viewer.html: double-click it on your laptop (no internet or Firebase needed), click "Open backup folder" and pick the backup folder. You can see items, stock, purchases, sales, bills and photos.
 - Upload viewer.html with the other files only if you want it online too. Keep a copy on the laptop next to the backup folder.
+
+OPENING index.html DIRECTLY FROM YOUR LAPTOP (NEW)
+- The app is now a normal (non-module) script, so you can double-click index.html (file:///...) as well as use the Netlify site.
+- Both use the same Firebase account and database: sign in with the same email/password and you see the same data, bills and photos. Changes made in one place appear in the other.
+- The first time, keep the internet on (the Firebase scripts load from gstatic.com).
+- If login fails only on the local file, check Google Cloud Console > APIs & Services > Credentials > your browser API key: it must not be restricted to the Netlify website only.

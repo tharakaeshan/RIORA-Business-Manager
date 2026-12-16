@@ -1,11 +1,25 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {
-    getAuth, onAuthStateChanged, signInWithEmailAndPassword,
-    createUserWithEmailAndPassword, signOut
-} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {
-    getFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp
-} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+// Classic script (not an ES module) so index.html also works when opened
+// directly from the computer (file:///...) as well as on Netlify.
+(function () {
+
+// ---- Small helpers that keep the rest of the code simple ----
+const onAuthStateChanged = (a, cb) => a.onAuthStateChanged(cb);
+const signInWithEmailAndPassword = (a, email, pass) => a.signInWithEmailAndPassword(email, pass);
+const createUserWithEmailAndPassword = (a, email, pass) => a.createUserWithEmailAndPassword(email, pass);
+const signOut = a => a.signOut();
+
+const doc = (database, ...path) => database.doc(path.join("/"));
+const wrapSnap = s => ({ exists: () => s.exists, data: () => s.data(), metadata: s.metadata });
+const getDoc = async ref => wrapSnap(await ref.get());
+const setDoc = (ref, data) => ref.set(data);
+const deleteDoc = ref => ref.delete();
+const onSnapshot = (ref, next, error) => ref.onSnapshot(s => next(wrapSnap(s)), error);
+const serverTimestamp = () => firebase.firestore.FieldValue.serverTimestamp();
+
+function newId() {
+    if (window.crypto && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    return "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+}
 
 // ========================================
 // FIREBASE
@@ -21,9 +35,9 @@ const firebaseConfig = {
     measurementId: "G-CYMPXNEFSY"
 };
 
-const firebaseApp = initializeApp(firebaseConfig);
-const auth = getAuth(firebaseApp);
-const db = getFirestore(firebaseApp);
+const firebaseApp = firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
 
 const LEGACY_STORAGE_KEY = "myBusinessManager_v1";
 
@@ -268,7 +282,7 @@ document.getElementById("item-form").addEventListener("submit", e => {
     }
 
     const item = {
-        id: crypto.randomUUID(),
+        id: newId(),
         name,
         code,
         sellPrice: sell,
@@ -277,7 +291,7 @@ document.getElementById("item-form").addEventListener("submit", e => {
 
     if (qty > 0) {
         item.batches.push({
-            id: crypto.randomUUID(),
+            id: newId(),
             qty,
             unitCost: cost,
             date: openingDate
@@ -382,7 +396,7 @@ document.getElementById("purchase-form").addEventListener("submit", e => {
         return;
     }
 
-    const id = crypto.randomUUID();
+    const id = newId();
 
     item.batches = item.batches || [];
     item.batches.push({ id, qty, unitCost: price, date });
@@ -468,7 +482,7 @@ document.getElementById("sale-form").addEventListener("submit", e => {
     const profit = total - cost - deliveryCost;
 
     state.sales.unshift({
-        id: crypto.randomUUID(),
+        id: newId(),
         itemId: item.id,
         itemName: item.name,
         qty,
@@ -1224,7 +1238,7 @@ async function uploadPhotos(files) {
     try {
         for (const file of files) {
             const dataUrl = await compressImage(file);
-            const id = crypto.randomUUID();
+            const id = newId();
 
             await setDoc(photoRef(id), { data: dataUrl, createdAt: serverTimestamp() });
 
@@ -1361,7 +1375,7 @@ document.getElementById("bill-form").addEventListener("submit", async e => {
         const photoIds = await uploadPhotos(pendingBillFiles);
 
         state.bills.unshift({
-            id: crypto.randomUUID(),
+            id: newId(),
             date,
             shop,
             note,
@@ -2041,3 +2055,5 @@ setDefaultDates();
 showPage("dashboard");
 renderAll();
 initBackupFolder();
+
+})();
