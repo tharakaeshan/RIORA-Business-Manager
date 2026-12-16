@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Business Manager</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">R</div>
+      <div><strong>RIORA</strong><small>Business management</small></div>
+    </div>
+    <nav>
+      <button class="nav-link active" data-page="dashboard"><span>▦</span> Dashboard</button>
+      <button class="nav-link" data-page="items"><span>□</span> Items & Stock</button>
+      <button class="nav-link" data-page="purchases"><span>＋</span> Purchases</button>
+      <button class="nav-link" data-page="sales"><span>↗</span> Sales</button>
+      <button class="nav-link" data-page="reports"><span>▤</span> Reports</button>
+    </nav>
+    <div class="sidebar-bottom">
+      <span class="private-tag">● Private on this device</span>
+      <small>Data is stored in this browser.</small>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">RIORA · YOUR BUSINESS</p>
+        <h1 id="page-title">Dashboard</h1>
+      </div>
+      <div class="top-actions">
+        <button class="button button-light" id="export-btn">Export backup</button>
+        <label class="button button-light file-label">Import backup<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+      </div>
+    </header>
+
+    <section class="page active" id="page-dashboard">
+      <div class="welcome">
+        <div><p class="eyebrow">OVERVIEW</p><h2>Welcome back</h2><p>Here is what is happening in your business.</p></div>
+        <div class="welcome-icon">▥</div>
+      </div>
+      <div class="stats-grid">
+        <article class="stat-card"><span class="stat-label">Total items</span><strong id="stat-items">0</strong><small>Different products</small></article>
+        <article class="stat-card"><span class="stat-label">Stock units</span><strong id="stat-stock">0</strong><small>Units currently available</small></article>
+        <article class="stat-card"><span class="stat-label">Total sales</span><strong id="stat-sales">Rs. 0.00</strong><small>Recorded sales value</small></article>
+        <article class="stat-card"><span class="stat-label">Gross profit</span><strong class="positive" id="stat-profit">Rs. 0.00</strong><small>Sales less stock cost</small></article>
+      </div>
+      <div class="content-grid">
+        <article class="panel">
+          <div class="panel-heading"><div><h3>Recent sales</h3><p>Your latest recorded sales</p></div><button class="text-button" data-goto="sales">View all</button></div>
+          <div id="recent-sales" class="table-wrap"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><div><h3>Low stock</h3><p>Items with 5 or fewer units</p></div><button class="text-button" data-goto="items">View items</button></div>
+          <div id="low-stock-list" class="low-stock-list"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="page" id="page-items">
+      <div class="section-heading"><div><h2>Items & Stock</h2><p>Add your products and check available quantities.</p></div><button class="button button-primary" id="open-item-modal">＋ Add new item</button></div>
+      <article class="panel">
+        <div class="toolbar"><input class="search-input" id="item-search" placeholder="Search items by name or code..." /><span class="muted" id="item-count">0 items</span></div>
+        <div id="items-table" class="table-wrap"></div>
+      </article>
+    </section>
+
+    <section class="page" id="page-purchases">
+      <div class="section-heading"><div><h2>Purchase stock</h2><p>Record new stock you buy. Available stock increases automatically.</p></div></div>
+      <div class="form-layout">
+        <article class="panel form-panel">
+          <h3>New purchase</h3>
+          <form id="purchase-form">
+            <label>Item<select id="purchase-item" required></select></label>
+            <div class="two-col"><label>Quantity<input id="purchase-qty" type="number" min="1" step="1" required placeholder="e.g. 10"></label><label>Buying price per unit (Rs.)<input id="purchase-price" type="number" min="0" step="0.01" required placeholder="e.g. 250.00"></label></div>
+            <label>Purchase date<input id="purchase-date" type="date" required></label>
+            <label>Note <span class="muted">(optional)</span><input id="purchase-note" maxlength="120" placeholder="Supplier or other details"></label>
+            <button class="button button-primary button-wide" type="submit">Save purchase</button>
+          </form>
+        </article>
+        <article class="panel tip-panel"><div class="tip-icon">↗</div><h3>Stock updates automatically</h3><p>Every purchase adds a new stock batch with its own buying price. This helps calculate profit accurately even when the same item is bought at different prices.</p></article>
+      </div>
+      <article class="panel"><div class="panel-heading"><div><h3>Purchase history</h3><p>All recorded stock purchases</p></div></div><div id="purchases-table" class="table-wrap"></div></article>
+    </section>
+
+    <section class="page" id="page-sales">
+      <div class="section-heading"><div><h2>Sell items</h2><p>Record sales. Available stock decreases automatically.</p></div></div>
+      <div class="form-layout">
+        <article class="panel form-panel">
+          <h3>New sale</h3>
+          <form id="sale-form">
+            <label>Item<select id="sale-item" required></select></label>
+            <div class="two-col"><label>Quantity<input id="sale-qty" type="number" min="1" step="1" required placeholder="e.g. 2"></label><label>Selling price per unit (Rs.)<input id="sale-price" type="number" min="0" step="0.01" required placeholder="e.g. 400.00"></label></div>
+            <p class="stock-hint" id="sale-stock-hint">Select an item to see available stock.</p>
+            <label>Sale date<input id="sale-date" type="date" required></label>
+            <label>Note <span class="muted">(optional)</span><input id="sale-note" maxlength="120" placeholder="Customer or other details"></label>
+            <button class="button button-primary button-wide" type="submit">Save sale</button>
+          </form>
+        </article>
+        <article class="panel tip-panel"><div class="tip-icon">✓</div><h3>Profit is calculated for you</h3><p>The system uses FIFO stock costing: it calculates the cost of the oldest purchased units first. Each sale stores its own cost and profit, so later purchase price changes do not rewrite past profits.</p></article>
+      </div>
+      <article class="panel"><div class="panel-heading"><div><h3>Sales history</h3><p>Recorded sales and profit</p></div></div><div id="sales-table" class="table-wrap"></div></article>
+    </section>
+
+    <section class="page" id="page-reports">
+      <div class="section-heading"><div><h2>Reports</h2><p>Review the money and stock movement in your business.</p></div></div>
+      <div class="stats-grid report-stats">
+        <article class="stat-card"><span class="stat-label">Purchase value</span><strong id="report-purchases">Rs. 0.00</strong><small>Total recorded purchases</small></article>
+        <article class="stat-card"><span class="stat-label">Sales value</span><strong id="report-sales">Rs. 0.00</strong><small>Total recorded sales</small></article>
+        <article class="stat-card"><span class="stat-label">Cost of goods sold</span><strong id="report-cogs">Rs. 0.00</strong><small>Cost of items sold</small></article>
+        <article class="stat-card"><span class="stat-label">Gross profit</span><strong class="positive" id="report-profit">Rs. 0.00</strong><small>Sales less cost of goods sold</small></article>
+      </div>
+      <article class="panel"><div class="panel-heading"><div><h3>Current stock value</h3><p>Estimated at the cost of remaining stock batches.</p></div><strong class="large-value" id="stock-value">Rs. 0.00</strong></div></article>
+      <article class="panel"><div class="panel-heading"><div><h3>Profit by sale</h3><p>Profit is calculated using the stock cost at the time of each sale.</p></div></div><div id="profit-table" class="table-wrap"></div></article>
+    </section>
+    <footer>RIORA Business Manager <span>•</span> Personal use only</footer>
+  </main>
+
+  <div class="modal-backdrop" id="item-modal">
+    <div class="modal">
+      <div class="modal-heading"><div><h2>Add a new item</h2><p>Create a product before recording purchases or sales.</p></div><button class="close-button" id="close-item-modal" aria-label="Close">×</button></div>
+      <form id="item-form">
+        <label>Item name<input id="item-name" required maxlength="80" placeholder="e.g. Handmade flower bouquet"></label>
+        <label>Item code <span class="muted">(optional)</span><input id="item-code" maxlength="30" placeholder="e.g. BOU-001"></label>
+        <div class="two-col"><label>Opening quantity<input id="item-qty" type="number" min="0" step="1" value="0" required></label><label>Buying price per unit (Rs.)<input id="item-cost" type="number" min="0" step="0.01" value="0" required></label></div>
+        <label>Usual selling price per unit (Rs.)<input id="item-sell" type="number" min="0" step="0.01" value="0" required></label>
+        <p class="form-note">Opening quantity will be added as your first stock batch at the buying price entered above.</p>
+        <div class="modal-actions"><button type="button" class="button button-light" id="cancel-item">Cancel</button><button type="submit" class="button button-primary">Save item</button></div>
+      </form>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="edit-modal">
+    <div class="modal">
+      <div class="modal-heading"><div><h2 id="edit-modal-title">Edit details</h2><p id="edit-modal-description">Update the information below.</p></div><button class="close-button" id="close-edit-modal" aria-label="Close">×</button></div>
+      <form id="edit-form">
+        <div id="edit-fields"></div>
+        <div class="modal-actions"><button type="button" class="button button-light" id="cancel-edit">Cancel</button><button type="submit" class="button button-primary">Save changes</button></div>
+      </form>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
