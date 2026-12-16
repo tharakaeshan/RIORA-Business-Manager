@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Business Manager</title>
+  <title>RIORA Business Manager</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -20,8 +20,8 @@
       <button class="nav-link" data-page="reports"><span>▤</span> Reports</button>
     </nav>
     <div class="sidebar-bottom">
-      <span class="private-tag">● Private on this device</span>
-      <small>Data is stored in this browser.</small>
+      <span class="private-tag" id="connection-status">● Connecting to cloud…</span>
+      <small>Private cloud database</small>
     </div>
   </aside>
 
@@ -32,6 +32,8 @@
         <h1 id="page-title">Dashboard</h1>
       </div>
       <div class="top-actions">
+        <span class="cloud-user" id="cloud-user"></span>
+        <button class="button button-light" id="logout-btn" type="button">Log out</button>
         <button class="button button-light" id="export-btn">Export backup</button>
         <label class="button button-light file-label">Import backup<input type="file" id="import-file" accept=".json,application/json" hidden></label>
       </div>
@@ -142,6 +144,23 @@
     </div>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <script src="app.js"></script>
+
+  <section class="auth-screen" id="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand"><div class="brand-mark">R</div><div><strong>RIORA</strong><small>Business Manager</small></div></div>
+      <h1 id="auth-title">Sign in to RIORA</h1>
+      <p id="auth-description">Use your private account to access your business data from your phone and computer.</p>
+      <form id="auth-form">
+        <label>Email address<input id="auth-email" type="email" autocomplete="username" required placeholder="you@example.com"></label>
+        <label>Password<input id="auth-password" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters"></label>
+        <button class="button button-primary button-wide" id="auth-submit" type="submit">Sign in</button>
+      </form>
+      <button class="auth-switch" id="auth-toggle" type="button">New to RIORA? Create your account</button>
+      <p class="auth-message" id="auth-message" role="status"></p>
+      <small class="auth-security">Your records are stored in your own Firebase account space. Other users cannot read them.</small>
+    </div>
+  </section>
+
+  <script type="module" src="app.js"></script>
 </body>
 </html>

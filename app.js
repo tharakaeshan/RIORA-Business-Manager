@@ -1,5 +1,28 @@
 
-const STORAGE_KEY = "myBusinessManager_v1";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+    getAuth, onAuthStateChanged, signInWithEmailAndPassword,
+    createUserWithEmailAndPassword, signOut
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+    getFirestore, doc, getDoc, setDoc, onSnapshot, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+// RIORA Firebase project configuration
+const firebaseConfig = {
+    apiKey: "AIzaSyBQlDepPA0j_qPOv-I6QyD1uur4jdPyD8s",
+    authDomain: "riora-business-manager.firebaseapp.com",
+    projectId: "riora-business-manager",
+    storageBucket: "riora-business-manager.firebasestorage.app",
+    messagingSenderId: "832938321572",
+    appId: "1:832938321572:web:fadaec7193006ca4166831",
+    measurementId: "G-CYMPXNEFSY"
+};
+
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
+const LEGACY_STORAGE_KEY = "myBusinessManager_v1";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -7,21 +30,42 @@ function emptyState() {
     return { items: [], purchases: [], sales: [] };
 }
 
-function loadState() {
-    try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return emptyState();
+let state = emptyState();
+let currentUser = null;
+let cloudUnsubscribe = null;
+let cloudReady = false;
+let saveQueue = Promise.resolve();
+let applyingRemoteSnapshot = false;
 
-        return { ...emptyState(), ...JSON.parse(raw) };
-    } catch {
-        return emptyState();
-    }
+function normalizeState(data) {
+    return {
+        items: Array.isArray(data?.items) ? data.items : [],
+        purchases: Array.isArray(data?.purchases) ? data.purchases : [],
+        sales: Array.isArray(data?.sales) ? data.sales : []
+    };
 }
 
-let state = loadState();
+async function saveState() {
+    if (!currentUser || !cloudReady || applyingRemoteSnapshot) return;
+    const userId = currentUser.uid;
+    const payload = JSON.parse(JSON.stringify(normalizeState(state)));
+    const ref = doc(db, "users", userId, "privateData", "main");
+    saveQueue = saveQueue.then(() => setDoc(ref, {
+        ...payload,
+        updatedAt: serverTimestamp()
+    })).catch(error => {
+        console.error("Cloud save failed:", error);
+        toast("Cloud save failed. Check your internet and Firebase settings.");
+        throw error;
+    });
+    return saveQueue;
+}
 
-function saveState() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+function setConnectionStatus(message, isOnline = true) {
+    const el = document.getElementById("connection-status");
+    if (!el) return;
+    el.textContent = (isOnline ? "● " : "● ") + message;
+    el.style.color = isOnline ? "#15966a" : "#d64b55";
 }
 
 function money(value) {
@@ -1353,7 +1397,154 @@ document.getElementById("import-file").addEventListener("change", async e => {
 
 
 // ========================================
-// INITIAL LOAD
+// FIREBASE AUTHENTICATION + REAL-TIME CLOUD SYNC
 // ========================================
 
+let authMode = "login";
+
+const authScreen = document.getElementById("auth-screen");
+const authForm = document.getElementById("auth-form");
+const authToggle = document.getElementById("auth-toggle");
+const authTitle = document.getElementById("auth-title");
+const authDescription = document.getElementById("auth-description");
+const authSubmit = document.getElementById("auth-submit");
+const authMessage = document.getElementById("auth-message");
+
+authToggle.addEventListener("click", () => {
+    authMode = authMode === "login" ? "register" : "login";
+    authTitle.textContent = authMode === "login" ? "Sign in to RIORA" : "Create your RIORA account";
+    authDescription.textContent = authMode === "login"
+        ? "Use your private account to access your business data from your phone and computer."
+        : "Create a private account. Your business records will be stored under this account only.";
+    authSubmit.textContent = authMode === "login" ? "Sign in" : "Create account";
+    authToggle.textContent = authMode === "login"
+        ? "New to RIORA? Create your account"
+        : "Already have an account? Sign in";
+    document.getElementById("auth-password").value = "";
+    authMessage.textContent = "";
+});
+
+authForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    authMessage.textContent = "";
+    authSubmit.disabled = true;
+    authSubmit.textContent = authMode === "login" ? "Signing in…" : "Creating account…";
+
+    const email = document.getElementById("auth-email").value.trim();
+    const password = document.getElementById("auth-password").value;
+
+    try {
+        if (authMode === "login") {
+            await signInWithEmailAndPassword(auth, email, password);
+        } else {
+            await createUserWithEmailAndPassword(auth, email, password);
+        }
+    } catch (error) {
+        console.error(error);
+        const messages = {
+            "auth/invalid-credential": "Email or password is incorrect.",
+            "auth/email-already-in-use": "This email already has an account. Please sign in.",
+            "auth/weak-password": "Please use a password with at least 6 characters.",
+            "auth/invalid-email": "Please enter a valid email address.",
+            "auth/operation-not-allowed": "Enable Email/Password sign-in in Firebase Authentication.",
+            "auth/network-request-failed": "Network error. Check your internet connection."
+        };
+        authMessage.textContent = messages[error.code] || error.message || "Could not sign in.";
+    } finally {
+        authSubmit.disabled = false;
+        authSubmit.textContent = authMode === "login" ? "Sign in" : "Create account";
+    }
+});
+
+document.getElementById("logout-btn").addEventListener("click", async () => {
+    await signOut(auth);
+});
+
+async function startCloudForUser(user) {
+    currentUser = user;
+    cloudReady = false;
+    state = emptyState();
+    document.getElementById("cloud-user").textContent = user.email || "Signed in";
+    authScreen.classList.add("hidden");
+    setConnectionStatus("Loading cloud data…", false);
+
+    if (cloudUnsubscribe) {
+        cloudUnsubscribe();
+        cloudUnsubscribe = null;
+    }
+
+    const ref = doc(db, "users", user.uid, "privateData", "main");
+
+    try {
+        const existing = await getDoc(ref);
+
+        if (!existing.exists()) {
+            // One-time migration from the old localStorage-based RIORA app
+            // on this browser, if the user has not yet created cloud data.
+            let initial = emptyState();
+            try {
+                const old = localStorage.getItem(LEGACY_STORAGE_KEY);
+                if (old) {
+                    const parsed = JSON.parse(old);
+                    if (Array.isArray(parsed.items) &&
+                        Array.isArray(parsed.purchases) &&
+                        Array.isArray(parsed.sales)) {
+                        initial = normalizeState(parsed);
+                        state = initial;
+                        recalculateInventory();
+                        initial = normalizeState(state);
+                    }
+                }
+            } catch (migrationError) {
+                console.warn("Legacy data migration skipped:", migrationError);
+            }
+
+            await setDoc(ref, {
+                ...initial,
+                updatedAt: serverTimestamp()
+            });
+        }
+
+        cloudUnsubscribe = onSnapshot(ref, snapshot => {
+            if (!snapshot.exists()) return;
+            applyingRemoteSnapshot = true;
+            state = normalizeState(snapshot.data());
+            cloudReady = true;
+            renderAll();
+            applyingRemoteSnapshot = false;
+            setConnectionStatus("Cloud synced", true);
+        }, error => {
+            console.error("Cloud listener error:", error);
+            cloudReady = false;
+            setConnectionStatus("Sync error", false);
+            toast("Could not sync cloud data. Check Firestore rules.");
+        });
+    } catch (error) {
+        console.error("Cloud initialization failed:", error);
+        setConnectionStatus("Cloud connection failed", false);
+        toast("Firebase setup incomplete. Check Authentication and Firestore rules.");
+    }
+}
+
+onAuthStateChanged(auth, user => {
+    if (user) {
+        startCloudForUser(user);
+    } else {
+        currentUser = null;
+        cloudReady = false;
+        state = emptyState();
+        if (cloudUnsubscribe) {
+            cloudUnsubscribe();
+            cloudUnsubscribe = null;
+        }
+        authScreen.classList.remove("hidden");
+        document.getElementById("cloud-user").textContent = "";
+        setConnectionStatus("Signed out", false);
+        renderAll();
+    }
+});
+
+// Set date defaults and initial empty rendering.
+document.getElementById("purchase-date").value = today();
+document.getElementById("sale-date").value = today();
 renderAll();

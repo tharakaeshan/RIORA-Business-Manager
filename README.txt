@@ -1,31 +1,40 @@
-RIORA BUSINESS MANAGER — UPDATED VERSION
+RIORA BUSINESS MANAGER — FIREBASE CLOUD VERSION
 
-HOW TO RUN
-1. Extract this ZIP file.
-2. Open the extracted folder in Visual Studio Code.
-3. Open index.html in your browser, or use the VS Code Live Server extension.
+WHAT THIS VERSION DOES
+- Uses Firebase Authentication (email + password).
+- Stores business data in Cloud Firestore.
+- Syncs data live between your phone and computer when both use the same account.
+- Keeps the RIORA interface and existing item, purchase, sale, edit, FIFO, report and backup features.
+- Includes a one-time migration attempt from the old localStorage key on the same browser.
+- Each account can read/write only its own data using the supplied Firestore rules.
 
-FEATURES
-- RIORA branding and refreshed interface.
-- Add items with optional item codes and opening stock.
-- Edit item name, code and usual selling price.
-- Record purchases and edit existing purchase records.
-- Record sales and edit existing sale records.
-- Stock quantities update automatically.
-- Prevents sales that exceed available stock.
-- FIFO stock costing and recalculated gross profit.
-- Dashboard, low-stock list, purchase history, sales history and reports.
-- Export/import JSON backup.
+IMPORTANT FIREBASE SETUP
+1. Firebase Console > Authentication > Get started > Sign-in method.
+2. Enable Email/Password and Save.
+3. Firestore Database must be created in Production mode.
+4. Firestore Database > Rules: replace the rules with the complete contents of firestore.rules, then Publish.
+5. In Authentication > Settings > Authorized domains, make sure your Netlify domain is listed. Add it if needed.
+6. Open this website using HTTPS (Netlify is suitable). Do not open index.html directly as a file.
 
-EDITING NOTES
-- Item edits change the item's current name/code/usual selling price.
-- Purchase and sale edits recalculate stock and sale cost/profit using the full transaction
-  history in date order. If a change would cause a sale to exceed available stock, it is
-  rejected and the previous data remains unchanged.
-- Dashboard totals and reports are calculated automatically; edit the underlying item,
-  purchase or sale record to correct those values.
+ACCOUNT
+- You can create the first account from the RIORA login screen.
+- Use the same email/password on your laptop and phone.
+- The account's data is isolated by Firebase UID. Other accounts cannot read it.
 
-PRIVACY / DATA
-- Data is stored in this browser's localStorage and is not uploaded to a server by this app.
-- Export a backup regularly. Clearing browser site data can remove the saved business data.
-- The app does not have cloud sync, multi-device access or a login system.
+MIGRATING OLD DATA
+- If this new version is deployed to the exact same Netlify site/domain as the old version, it attempts to import the old app's localStorage data automatically the first time cloud data is created for your account.
+- For a safer migration, first open the OLD website on the laptop and click Export backup. Keep the JSON file.
+- After signing in to this cloud version, use Import backup and select that JSON file if the cloud database is still empty.
+- Import replaces the current cloud records. Do not import an old backup over newer cloud data.
+
+DEPLOY TO NETLIFY
+1. Extract this ZIP.
+2. Upload the folder contents to the existing GitHub repository connected to your Netlify site, or drag the folder into Netlify manual deploy.
+3. Publish the site.
+4. Open the Netlify URL on both devices and sign in with the same account.
+
+NOTES
+- Firebase web apiKey is a project identifier used by the browser SDK, not an admin secret. Security is enforced by Authentication and Firestore Rules.
+- Never publish Firebase Admin SDK credentials or service account JSON files.
+- Firestore has usage quotas on the free Spark plan. Monitor Firebase usage.
+- Export backups regularly.
