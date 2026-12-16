@@ -1189,3 +1189,26 @@ select {
     height:40px;
   }
 }
+
+
+/* ========================================
+   EDIT + DELETE BUTTONS
+   ======================================== */
+
+.action-group {
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+}
+
+.action-button.danger {
+  color:#d64b55;
+  border-color:#f3c5c9;
+  background:#fff5f6;
+}
+
+.action-button.danger:hover {
+  background:#d64b55;
+  border-color:#d64b55;
+  color:#fff;
+}

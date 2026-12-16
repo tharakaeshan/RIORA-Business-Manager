@@ -27,17 +27,6 @@ const db = getFirestore(firebaseApp);
 
 const LEGACY_STORAGE_KEY = "myBusinessManager_v1";
 
-// Login screen ekata adala HTML id (oyaage index.html ekata ganchala wenas karanna)
-const AUTH_IDS = {
-    authScreen: "auth-screen",      // login box eka
-    appShell: "app-shell",          // main app eka
-    form: "auth-form",              // login form
-    email: "auth-email",
-    password: "auth-password",
-    signup: "signup-button",        // register button
-    logout: "logout-button",
-    error: "auth-error"
-};
 
 // ========================================
 // STATE
@@ -489,6 +478,19 @@ document.getElementById("sale-form").addEventListener("submit", e => {
 });
 
 // ========================================
+// ACTION BUTTONS (EDIT + DELETE)
+// ========================================
+
+function actionButtons(type, id) {
+    return `
+        <div class="action-group">
+            <button class="action-button" data-edit-type="${type}" data-id="${id}">Edit</button>
+            <button class="action-button danger" data-delete-type="${type}" data-id="${id}">Delete</button>
+        </div>
+    `;
+}
+
+// ========================================
 // TABLE FUNCTION
 // ========================================
 
@@ -585,7 +587,7 @@ function renderItems() {
                     n,
                     money(item.sellPrice),
                     status,
-                    `<button class="action-button" data-edit-type="item" data-id="${item.id}">Edit</button>`
+                    actionButtons("item", item.id)
                 ];
             })
         )
@@ -609,7 +611,7 @@ function renderPurchases() {
                 money(p.unitCost),
                 money(p.total),
                 escapeHTML(p.note || "—"),
-                `<button class="action-button" data-edit-type="purchase" data-id="${p.id}">Edit</button>`
+                actionButtons("purchase", p.id)
             ])
         )
         : '<div class="empty">No purchases recorded yet.</div>';
@@ -631,7 +633,7 @@ function renderSales() {
                 money(s.total),
                 money(s.cost),
                 `<span class="${s.profit >= 0 ? "positive" : ""}">${money(s.profit)}</span>`,
-                `<button class="action-button" data-edit-type="sale" data-id="${s.id}">Edit</button>`
+                actionButtons("sale", s.id)
             ])
         )
         : '<div class="empty">No sales recorded yet.</div>';
@@ -914,6 +916,88 @@ function recalculateInventory() {
 }
 
 // ========================================
+// DELETE RECORDS
+// ========================================
+
+function deleteRecord(type, id) {
+    const snapshot = JSON.parse(JSON.stringify(state));
+
+    try {
+        if (type === "sale") {
+            const sale = state.sales.find(s => s.id === id);
+            if (!sale) throw new Error("Sale record not found.");
+
+            const ok = confirm(
+                `Delete this sale?\n\n${sale.itemName} x ${sale.qty} (${formatDate(sale.date)})\n\nThe sold units will be added back to stock.`
+            );
+            if (!ok) return;
+
+            state.sales = state.sales.filter(s => s.id !== id);
+            recalculateInventory();
+
+        } else if (type === "purchase") {
+            const purchase = state.purchases.find(p => p.id === id);
+            if (!purchase) throw new Error("Purchase record not found.");
+
+            const ok = confirm(
+                `Delete this purchase?\n\n${purchase.itemName} x ${purchase.qty} (${formatDate(purchase.date)})\n\nThe stock from this purchase will be removed.`
+            );
+            if (!ok) return;
+
+            state.purchases = state.purchases.filter(p => p.id !== id);
+
+            // Stock negative wenawanam (e kiyanne e stock eken sales kala nam) rollback wenawa
+            recalculateInventory();
+
+        } else if (type === "item") {
+            const item = getItem(id);
+            if (!item) throw new Error("Item not found.");
+
+            const hasSales = state.sales.some(s => s.itemId === id);
+
+            if (hasSales) {
+                throw new Error(
+                    "This item has sales records. Delete those sales first, then delete the item."
+                );
+            }
+
+            const purchaseCount = state.purchases.filter(p => p.itemId === id).length;
+
+            const ok = confirm(
+                `Delete "${item.name}"?` +
+                (purchaseCount
+                    ? `\n\nIts ${purchaseCount} purchase record(s) and stock will also be deleted.`
+                    : "")
+            );
+            if (!ok) return;
+
+            state.items = state.items.filter(i => i.id !== id);
+            state.purchases = state.purchases.filter(p => p.itemId !== id);
+
+            recalculateInventory();
+        }
+
+        saveState();
+        renderAll();
+
+        toast("Deleted successfully.");
+
+    } catch (error) {
+        state = snapshot;
+        renderAll();
+        toast(error.message || "Unable to delete.");
+    }
+}
+
+document.addEventListener("click", e => {
+    const button = e.target.closest("[data-delete-type]");
+
+    if (button) {
+        deleteRecord(button.dataset.deleteType, button.dataset.id);
+    }
+});
+
+// ========================================
 // SAVE EDITED RECORDS
 // ========================================
 
@@ -1103,12 +1187,36 @@ function stopCloudSync() {
 // LOGIN / LOGOUT
 // ========================================
 
-const $ = id => document.getElementById(id);
+const authScreen = document.getElementById("auth-screen");
+const authForm = document.getElementById("auth-form");
+const authTitle = document.getElementById("auth-title");
+const authDescription = document.getElementById("auth-description");
+const authSubmit = document.getElementById("auth-submit");
+const authToggle = document.getElementById("auth-toggle");
+const authMessage = document.getElementById("auth-message");
 
-function showAuthError(message) {
-    const el = $(AUTH_IDS.error);
-    if (el) el.textContent = message || "";
-    if (message) toast(message);
+let signupMode = false;
+
+function setAuthMode(isSignup) {
+    signupMode = isSignup;
+
+    authTitle.textContent = isSignup ? "Create your RIORA account" : "Sign in to RIORA";
+    authDescription.textContent = isSignup
+        ? "Create a private account to keep your business data safe in the cloud."
+        : "Use your private account to access your business data from your phone and computer.";
+    authSubmit.textContent = isSignup ? "Create account" : "Sign in";
+    authToggle.textContent = isSignup
+        ? "Already have an account? Sign in"
+        : "New to RIORA? Create your account";
+
+    document.getElementById("auth-password").autocomplete =
+        isSignup ? "new-password" : "current-password";
+
+    authMessage.textContent = "";
+}
+
+function showAuthMessage(message) {
+    authMessage.textContent = message || "";
 }
 
 function friendlyAuthError(error) {
@@ -1117,83 +1225,112 @@ function friendlyAuthError(error) {
         "auth/invalid-email": "Please enter a valid email address.",
         "auth/user-not-found": "No account found for this email.",
         "auth/wrong-password": "Wrong password.",
-        "auth/email-already-in-use": "This email is already registered. Please log in.",
+        "auth/email-already-in-use": "This email is already registered. Please sign in.",
         "auth/weak-password": "Password must be at least 6 characters.",
         "auth/too-many-requests": "Too many attempts. Please try again later.",
         "auth/network-request-failed": "Network error. Check your internet."
     };
 
-    return map[error.code] || "Login failed. Please try again.";
+    return map[error.code] || "Sign in failed. Please try again.";
 }
 
-function showApp(isLoggedIn) {
-    const authScreen = $(AUTH_IDS.authScreen);
-    const appShell = $(AUTH_IDS.appShell);
+authToggle.addEventListener("click", () => setAuthMode(!signupMode));
 
-    if (authScreen) authScreen.style.display = isLoggedIn ? "none" : "";
-    if (appShell) appShell.style.display = isLoggedIn ? "" : "none";
-}
+authForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    showAuthMessage("");
 
-const authForm = $(AUTH_IDS.form);
+    const email = document.getElementById("auth-email").value.trim();
+    const password = document.getElementById("auth-password").value;
 
-if (authForm) {
-    authForm.addEventListener("submit", async e => {
-        e.preventDefault();
-        showAuthError("");
+    authSubmit.disabled = true;
 
-        try {
-            await signInWithEmailAndPassword(
-                auth,
-                $(AUTH_IDS.email).value.trim(),
-                $(AUTH_IDS.password).value
-            );
-        } catch (error) {
-            showAuthError(friendlyAuthError(error));
+    try {
+        if (signupMode) {
+            await createUserWithEmailAndPassword(auth, email, password);
+        } else {
+            await signInWithEmailAndPassword(auth, email, password);
         }
-    });
-}
 
-const signupButton = $(AUTH_IDS.signup);
+        authForm.reset();
+    } catch (error) {
+        showAuthMessage(friendlyAuthError(error));
+    } finally {
+        authSubmit.disabled = false;
+    }
+});
 
-if (signupButton) {
-    signupButton.addEventListener("click", async () => {
-        showAuthError("");
-
-        try {
-            await createUserWithEmailAndPassword(
-                auth,
-                $(AUTH_IDS.email).value.trim(),
-                $(AUTH_IDS.password).value
-            );
-        } catch (error) {
-            showAuthError(friendlyAuthError(error));
-        }
-    });
-}
-
-const logoutButton = $(AUTH_IDS.logout);
-
-if (logoutButton) {
-    logoutButton.addEventListener("click", async () => {
-        try {
-            await signOut(auth);
-        } catch (error) {
-            toast("Could not log out. Try again.");
-        }
-    });
-}
+document.getElementById("logout-btn").addEventListener("click", async () => {
+    try {
+        await signOut(auth);
+    } catch (error) {
+        toast("Could not log out. Try again.");
+    }
+});
 
 onAuthStateChanged(auth, user => {
+    const cloudUser = document.getElementById("cloud-user");
+
     if (user) {
-        showApp(true);
+        authScreen.classList.add("hidden");
+        if (cloudUser) cloudUser.textContent = user.email || "";
         startCloudSync(user);
     } else {
         stopCloudSync();
         currentUser = null;
         state = emptyState();
         renderAll();
-        showApp(false);
+        authScreen.classList.remove("hidden");
+        if (cloudUser) cloudUser.textContent = "";
         setConnectionStatus("Logged out", false);
+    }
+});
+
+// ========================================
+// EXPORT / IMPORT BACKUP
+// ========================================
+
+document.getElementById("export-btn").addEventListener("click", () => {
+    const data = JSON.stringify(normalizeState(state), null, 2);
+    const blob = new Blob([data], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `riora-backup-${today()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    URL.revokeObjectURL(url);
+    toast("Backup downloaded.");
+});
+
+document.getElementById("import-file").addEventListener("change", async e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+
+    if (!file) return;
+
+    try {
+        const imported = normalizeState(JSON.parse(await file.text()));
+
+        if (!imported.items.length && !imported.purchases.length && !imported.sales.length) {
+            toast("That backup file is empty or invalid.");
+            return;
+        }
+
+        if (!confirm("Importing will replace ALL current data with the backup. Continue?")) {
+            return;
+        }
+
+        state = imported;
+        saveState();
+        renderAll();
+
+        toast("Backup imported successfully.");
+    } catch (error) {
+        toast("Could not read that backup file.");
     }
 });
 
