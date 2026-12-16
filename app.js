@@ -141,6 +141,10 @@ function totalPurchaseCost() {
     return state.purchases.reduce((sum, p) => sum + Number(p.total || 0), 0);
 }
 
+function totalDelivery() {
+    return state.sales.reduce((sum, s) => sum + Number(s.deliveryCost || 0), 0);
+}
+
 function totalCOGS() {
     return state.sales.reduce((sum, s) => sum + Number(s.cost || 0), 0);
 }
@@ -412,6 +416,7 @@ document.getElementById("sale-form").addEventListener("submit", e => {
     const item = getItem(document.getElementById("sale-item").value);
     const qty = Number(document.getElementById("sale-qty").value);
     const price = Number(document.getElementById("sale-price").value);
+    const deliveryCost = Number(document.getElementById("sale-delivery").value || 0);
     const date = document.getElementById("sale-date").value;
     const note = document.getElementById("sale-note").value.trim();
 
@@ -420,7 +425,12 @@ document.getElementById("sale-form").addEventListener("submit", e => {
         return;
     }
 
-    if (!Number.isInteger(qty) || qty < 1 || !Number.isFinite(price) || price < 0 || !date) {
+    if (
+        !Number.isInteger(qty) || qty < 1 ||
+        !Number.isFinite(price) || price < 0 ||
+        !Number.isFinite(deliveryCost) || deliveryCost < 0 ||
+        !date
+    ) {
         toast("Please enter valid sale details.");
         return;
     }
@@ -452,7 +462,7 @@ document.getElementById("sale-form").addEventListener("submit", e => {
     item.batches = item.batches.filter(b => Number(b.qty) > 0);
 
     const total = qty * price;
-    const profit = total - cost;
+    const profit = total - cost - deliveryCost;
 
     state.sales.unshift({
         id: crypto.randomUUID(),
@@ -462,6 +472,7 @@ document.getElementById("sale-form").addEventListener("submit", e => {
         unitPrice: price,
         total,
         cost,
+        deliveryCost,
         profit,
         date,
         note
@@ -470,6 +481,7 @@ document.getElementById("sale-form").addEventListener("submit", e => {
     saveState();
 
     e.target.reset();
+    setValue("sale-delivery", 0);
     setValue("sale-date", today());
 
     renderAll();
@@ -624,7 +636,7 @@ function renderPurchases() {
 function renderSales() {
     document.getElementById("sales-table").innerHTML = state.sales.length
         ? table(
-            ["Date", "Item", "Qty", "Selling price", "Sales total", "Cost", "Profit", "Action"],
+            ["Date", "Item", "Qty", "Selling price", "Sales total", "Cost", "Delivery", "Profit", "Action"],
             state.sales.map(s => [
                 formatDate(s.date),
                 escapeHTML(s.itemName),
@@ -632,6 +644,7 @@ function renderSales() {
                 money(s.unitPrice),
                 money(s.total),
                 money(s.cost),
+                money(s.deliveryCost || 0),
                 `<span class="${s.profit >= 0 ? "positive" : ""}">${money(s.profit)}</span>`,
                 actionButtons("sale", s.id)
             ])
@@ -647,17 +660,19 @@ function renderReports() {
     document.getElementById("report-purchases").textContent = money(totalPurchaseCost());
     document.getElementById("report-sales").textContent = money(totalSales());
     document.getElementById("report-cogs").textContent = money(totalCOGS());
+    document.getElementById("report-delivery").textContent = money(totalDelivery());
     document.getElementById("report-profit").textContent = money(totalProfit());
     document.getElementById("stock-value").textContent = money(stockValue());
 
     document.getElementById("profit-table").innerHTML = state.sales.length
         ? table(
-            ["Date", "Item", "Sales value", "Stock cost", "Gross profit"],
+            ["Date", "Item", "Sales value", "Stock cost", "Delivery", "Net profit"],
             state.sales.map(s => [
                 formatDate(s.date),
                 escapeHTML(s.itemName),
                 money(s.total),
                 money(s.cost),
+                money(s.deliveryCost || 0),
                 `<span class="${s.profit >= 0 ? "positive" : ""}">${money(s.profit)}</span>`
             ])
         )
@@ -761,6 +776,9 @@ function openEdit(type, id) {
             </label>
             <label>Selling price per unit (Rs.)
                 <input name="unitPrice" type="number" min="0" step="0.01" required value="${record.unitPrice}">
+            </label>
+            <label>Delivery cost (Rs.)
+                <input name="deliveryCost" type="number" min="0" step="0.01" value="${record.deliveryCost || 0}">
             </label>
             <label>Sale date
                 <input name="date" type="date" required value="${record.date}">
@@ -877,8 +895,13 @@ function recalculateInventory() {
         } else {
             const qty = Number(record.qty);
             const price = Number(record.unitPrice);
+            const delivery = Number(record.deliveryCost || 0);
 
-            if (!Number.isInteger(qty) || qty < 1 || !Number.isFinite(price) || price < 0) {
+            if (
+                !Number.isInteger(qty) || qty < 1 ||
+                !Number.isFinite(price) || price < 0 ||
+                !Number.isFinite(delivery) || delivery < 0
+            ) {
                 throw new Error("Invalid sale details.");
             }
 
@@ -910,7 +933,8 @@ function recalculateInventory() {
             record.itemName = item.name;
             record.total = qty * price;
             record.cost = cost;
-            record.profit = record.total - cost;
+            record.deliveryCost = delivery;
+            record.profit = record.total - cost - delivery;
         }
     }
 }
@@ -1072,14 +1096,21 @@ document.getElementById("edit-form").addEventListener("submit", e => {
 
             const qty = Number(data.qty);
             const unitPrice = Number(data.unitPrice);
+            const deliveryCost = Number(data.deliveryCost || 0);
 
-            if (!Number.isInteger(qty) || qty < 1 || !Number.isFinite(unitPrice) || unitPrice < 0 || !data.date) {
+            if (
+                !Number.isInteger(qty) || qty < 1 ||
+                !Number.isFinite(unitPrice) || unitPrice < 0 ||
+                !Number.isFinite(deliveryCost) || deliveryCost < 0 ||
+                !data.date
+            ) {
                 throw new Error("Please enter valid sale details.");
             }
 
             sale.itemId = data.itemId;
             sale.qty = qty;
             sale.unitPrice = unitPrice;
+            sale.deliveryCost = deliveryCost;
             sale.date = data.date;
             sale.note = data.note.trim();
 

@@ -59,7 +59,7 @@
         <article class="stat-card"><span class="stat-label">Total items</span><strong id="stat-items">0</strong><small>Different products</small></article>
         <article class="stat-card"><span class="stat-label">Stock units</span><strong id="stat-stock">0</strong><small>Units currently available</small></article>
         <article class="stat-card"><span class="stat-label">Total sales</span><strong id="stat-sales">Rs. 0.00</strong><small>Recorded sales value</small></article>
-        <article class="stat-card"><span class="stat-label">Gross profit</span><strong class="positive" id="stat-profit">Rs. 0.00</strong><small>Sales less stock cost</small></article>
+        <article class="stat-card"><span class="stat-label">Gross profit</span><strong class="positive" id="stat-profit">Rs. 0.00</strong><small>Sales less stock and delivery cost</small></article>
       </div>
       <div class="content-grid">
         <article class="panel">
@@ -107,13 +107,14 @@
           <form id="sale-form">
             <label>Item<select id="sale-item" required></select></label>
             <div class="two-col"><label>Quantity<input id="sale-qty" type="number" min="1" step="1" required placeholder="e.g. 2"></label><label>Selling price per unit (Rs.)<input id="sale-price" type="number" min="0" step="0.01" required placeholder="e.g. 400.00"></label></div>
+            <label>Delivery cost (Rs.) <span class="muted">(optional)</span><input id="sale-delivery" type="number" min="0" step="0.01" value="0" placeholder="e.g. 350.00"></label>
             <p class="stock-hint" id="sale-stock-hint">Select an item to see available stock.</p>
             <label>Sale date<input id="sale-date" type="date" required></label>
             <label>Note <span class="muted">(optional)</span><input id="sale-note" maxlength="120" placeholder="Customer or other details"></label>
             <button class="button button-primary button-wide" type="submit">Save sale</button>
           </form>
         </article>
-        <article class="panel tip-panel"><div class="tip-icon">✓</div><h3>Profit is calculated for you</h3><p>The system uses FIFO stock costing: it calculates the cost of the oldest purchased units first. Each sale stores its own cost and profit, so later purchase price changes do not rewrite past profits.</p></article>
+        <article class="panel tip-panel"><div class="tip-icon">✓</div><h3>Profit is calculated for you</h3><p>The system uses FIFO stock costing: it calculates the cost of the oldest purchased units first. Delivery cost is also deducted, so the profit shown is what you really earn. Each sale stores its own cost and profit, so later purchase price changes do not rewrite past profits.</p></article>
       </div>
       <article class="panel"><div class="panel-heading"><div><h3>Sales history</h3><p>Recorded sales and profit</p></div></div><div id="sales-table" class="table-wrap"></div></article>
     </section>
@@ -124,7 +125,8 @@
         <article class="stat-card"><span class="stat-label">Purchase value</span><strong id="report-purchases">Rs. 0.00</strong><small>Total recorded purchases</small></article>
         <article class="stat-card"><span class="stat-label">Sales value</span><strong id="report-sales">Rs. 0.00</strong><small>Total recorded sales</small></article>
         <article class="stat-card"><span class="stat-label">Cost of goods sold</span><strong id="report-cogs">Rs. 0.00</strong><small>Cost of items sold</small></article>
-        <article class="stat-card"><span class="stat-label">Gross profit</span><strong class="positive" id="report-profit">Rs. 0.00</strong><small>Sales less cost of goods sold</small></article>
+        <article class="stat-card"><span class="stat-label">Gross profit</span><strong class="positive" id="report-profit">Rs. 0.00</strong><small>Sales less cost of goods sold and delivery</small></article>
+        <article class="stat-card"><span class="stat-label">Delivery costs</span><strong id="report-delivery">Rs. 0.00</strong><small>Total delivery expenses</small></article>
       </div>
       <article class="panel"><div class="panel-heading"><div><h3>Current stock value</h3><p>Estimated at the cost of remaining stock batches.</p></div><strong class="large-value" id="stock-value">Rs. 0.00</strong></div></article>
       <article class="panel"><div class="panel-heading"><div><h3>Profit by sale</h3><p>Profit is calculated using the stock cost at the time of each sale.</p></div></div><div id="profit-table" class="table-wrap"></div></article>

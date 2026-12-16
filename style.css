@@ -1212,3 +1212,14 @@ select {
   border-color:#d64b55;
   color:#fff;
 }
+
+
+/* ========================================
+   REPORT CARDS (5 cards with delivery)
+   ======================================== */
+
+@media (min-width: 901px) {
+  .report-stats {
+    grid-template-columns:repeat(5,minmax(0,1fr));
+  }
+}
