@@ -547,7 +547,8 @@ function table(headers, rows) {
 // ========================================
 
 function renderDashboard() {
-    document.getElementById("stat-items").textContent = state.items.length;
+    document.getElementById("stat-cash").textContent = money(totalSales() - totalDelivery()
+        - state.purchases.filter(p => !isOpeningStock(p)).reduce((sum, p) => sum + Number(p.total || 0), 0));
     document.getElementById("stat-stock").textContent = totalStock().toLocaleString();
     document.getElementById("stat-sales").textContent = money(totalSales());
     document.getElementById("stat-profit").textContent = money(totalProfit());
@@ -674,6 +675,30 @@ function renderSales() {
 // REPORTS
 // ========================================
 
+function renderCashInHand() {
+    const sales = totalSales();
+    const delivery = totalDelivery();
+    // Opening stock eka oyage salli walin, ewa adu karanne na
+    const reinvested = state.purchases
+        .filter(p => !isOpeningStock(p))
+        .reduce((sum, p) => sum + Number(p.total || 0), 0);
+    const own = state.purchases
+        .filter(isOpeningStock)
+        .reduce((sum, p) => sum + Number(p.total || 0), 0);
+
+    document.getElementById("cash-in-hand").textContent = money(sales - delivery - reinvested);
+    document.getElementById("cash-table").innerHTML = table(
+        ["Detail", "Amount"],
+        [
+            ["Total sales", money(sales)],
+            ["Less: delivery costs", "- " + money(delivery)],
+            ["Less: stock bought with business money", "- " + money(reinvested)],
+            ["<strong>Cash in hand</strong>", "<strong>" + money(sales - delivery - reinvested) + "</strong>"],
+            ["Opening stock paid with your own money (not deducted)", money(own)]
+        ]
+    );
+}
+
 function renderReports() {
     document.getElementById("report-purchases").textContent = money(totalPurchaseCost());
     document.getElementById("report-sales").textContent = money(totalSales());
@@ -681,6 +706,7 @@ function renderReports() {
     document.getElementById("report-delivery").textContent = money(totalDelivery());
     document.getElementById("report-profit").textContent = money(totalProfit());
     document.getElementById("stock-value").textContent = money(stockValue());
+    renderCashInHand();
 
     document.getElementById("profit-table").innerHTML = state.sales.length
         ? table(
