@@ -2082,4 +2082,42 @@ showPage("dashboard");
 renderAll();
 initBackupFolder();
 
+// ========================================
+// DASHBOARD DETAILS (card ekak touch karama)
+// ========================================
+function openDetail(kind) {
+    const reinvested = state.purchases.filter(p => !isOpeningStock(p)).reduce((s, p) => s + Number(p.total || 0), 0);
+    const views = {
+        cash: ["Cash in hand", ["Detail", "Amount"], [
+            ["Total sales", money(totalSales())],
+            ["Delivery costs", "- " + money(totalDelivery())],
+            ["Stock bought with business money", "- " + money(reinvested)],
+            ["<strong>Cash in hand</strong>", "<strong>" + money(totalSales() - totalDelivery() - reinvested) + "</strong>"]]],
+        profit: ["Gross profit", ["Detail", "Amount"], [
+            ["Total sales", money(totalSales())],
+            ["Cost of items sold", "- " + money(totalCOGS())],
+            ["Delivery costs", "- " + money(totalDelivery())],
+            ["<strong>Gross profit</strong>", "<strong>" + money(totalProfit()) + "</strong>"]]],
+        sales: ["Total sales", ["Date", "Item", "Qty", "Total"],
+            state.sales.map(s => [formatDate(s.date), escapeHTML(s.itemName), s.qty, money(s.total)])],
+        stock: ["Stock units", ["Item", "Qty"],
+            state.items.map(i => [escapeHTML(i.name), itemStock(i)])]
+    };
+    const [title, head, rows] = views[kind];
+    document.getElementById("detail-title").textContent = title;
+    document.getElementById("detail-body").innerHTML = rows.length ? table(head, rows) : '<div class="empty">Nothing recorded yet.</div>';
+    document.getElementById("detail-modal").classList.add("show");
+}
+
+const closeDetail = () => document.getElementById("detail-modal").classList.remove("show");
+document.querySelectorAll("[data-detail]").forEach(card => {
+    card.addEventListener("click", () => openDetail(card.dataset.detail));
+    card.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(card.dataset.detail); }
+    });
+});
+document.getElementById("close-detail").addEventListener("click", closeDetail);
+document.getElementById("detail-modal").addEventListener("click", e => { if (e.target.id === "detail-modal") closeDetail(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(); });
+
 })();
